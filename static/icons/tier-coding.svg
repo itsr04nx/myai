@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bgC" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#090d16"/>
+      <stop offset="55%" stop-color="#1e1b4b"/>
+      <stop offset="100%" stop-color="#312e81"/>
+    </linearGradient>
+    <linearGradient id="prismC" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#bgC)"/>
+  <polygon points="32,10 52,21 52,43 32,54 12,43 12,21" fill="#312e81" fill-opacity="0.7" stroke="url(#prismC)" stroke-width="2"/>
+  <path d="M25 25 L17 32 L25 39" fill="none" stroke="#34d399" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M39 25 L47 32 L39 39" fill="none" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M35 22 L29 42" fill="none" stroke="#e0e7ff" stroke-width="2.8" stroke-linecap="round"/>
+</svg>
