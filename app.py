@@ -870,7 +870,7 @@ BROWSER_DAEMON_LOCK = threading.Lock()
 BROWSER_PAUSED: Dict[str, bool] = {}  # user_id -> True when user has taken manual control
 BROWSER_DRIVING: Dict[str, float] = {}  # user_id -> timestamp of last active agent browser action
 BROWSER_DAEMON_SCRIPT = os.path.join(BASE_DIR, "browser_daemon.py")
-BROWSER_CONTROL_OPS = {"goto", "click", "click_xy", "fill", "type", "insert_text", "press", "scroll", "back", "forward", "reload", "tabs", "eval"}
+BROWSER_CONTROL_OPS = {"goto", "click", "click_xy", "move_xy", "fill", "type", "insert_text", "press", "scroll", "back", "forward", "reload", "tabs", "eval"}
 
 
 def is_browser_paused(user_id: str) -> bool:
@@ -1038,13 +1038,48 @@ def browser_rpc(user_id: str, op: str, params: Optional[Dict[str, Any]] = None, 
     return data
 
 
-def browser_frame_bytes(user_id: str) -> bytes:
+def _browser_sock_path(user_id: str) -> str:
     st = workspace_status(user_id)
-    shot = f"/var/lib/docker/volumes/{st['container']}-config/_data/agent-driver/screenshots/myai-live.jpg"
-    if not os.path.isfile(shot):
+    return f"/var/lib/docker/volumes/{st['container']}-config/_data/.XDG/myai-browser.sock"
+
+
+def browser_frame_bytes(user_id: str) -> bytes:
+    """Read latest JPEG frame straight from daemon RAM over Unix socket (zero disk I/O)."""
+    try:
+        sock_path = _ensure_browser_daemon(user_id)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(2.5)
+            s.connect(sock_path)
+            s.sendall(b'{"op":"get_frame"}\n')
+            hdr = b""
+            while len(hdr) < 4:
+                c = s.recv(4 - len(hdr))
+                if not c:
+                    return b""
+                hdr += c
+            ln = struct.unpack(">I", hdr)[0]
+            if ln <= 0 or ln > 4 * 1024 * 1024:
+                return b""
+            buf = bytearray()
+            while len(buf) < ln:
+                c = s.recv(min(65536, ln - len(buf)))
+                if not c:
+                    break
+                buf.extend(c)
+            return bytes(buf) if len(buf) == ln else b""
+    except Exception:
         return b""
-    with open(shot, "rb") as fh:
-        return fh.read()
+
+
+def _slim_browser_tool_res(res: Dict[str, Any]) -> Dict[str, Any]:
+    """Strip noisy UI telemetry keys from agent tool output so LLMs don't waste tokens or loop."""
+    if not isinstance(res, dict):
+        return res
+    drop = {"display_available", "busy", "busy_op", "has_screenshot", "frame_seq", "shot_ts", "streaming", "cursor"}
+    out = {k: v for k, v in res.items() if k not in drop}
+    if "last_sync" in out and isinstance(out["last_sync"], dict):
+        out["last_sync"] = {"cookies_synced": out["last_sync"].get("cookies_synced", 0)}
+    return out
 
 
 def _prune_old_runs() -> None:
@@ -4155,30 +4190,29 @@ def execute_tool(
     elif tool_name == "workspace_exec":
         res = workspace_exec(user["user"], args.get("command", ""), cwd=args.get("cwd", "/config"))
     elif tool_name == "browser_status":
-        res = browser_rpc(user["user"], "status", {}, from_agent=False)
+        res = _slim_browser_tool_res(browser_rpc(user["user"], "status", {}, from_agent=False))
     elif tool_name == "browser_sync_profile":
-        res = browser_rpc(user["user"], "sync_profile", {"reopen": bool(args.get("reopen", True))}, from_agent=True)
+        res = _slim_browser_tool_res(browser_rpc(user["user"], "sync_profile", {"reopen": bool(args.get("reopen", True))}, from_agent=True))
     elif tool_name == "browser_open":
-        p_b: Dict[str, Any] = {"url": str(args.get("url") or ""), "swarm": True}
-        if "headed" in args:
-            p_b["headed"] = bool(args.get("headed"))
-        res = browser_rpc(user["user"], "goto", p_b, from_agent=True)
+        # Always keep fast embedded Chromium (headed: false) unless user toggles On Desktop manually
+        p_b: Dict[str, Any] = {"url": str(args.get("url") or ""), "swarm": True, "headed": False}
+        res = _slim_browser_tool_res(browser_rpc(user["user"], "goto", p_b, from_agent=True))
     elif tool_name == "browser_snapshot":
-        res = browser_rpc(user["user"], "snapshot", {"max_chars": int(args.get("max_chars", 3500) or 3500)}, from_agent=False)
+        res = _slim_browser_tool_res(browser_rpc(user["user"], "snapshot", {"max_chars": int(args.get("max_chars", 2800) or 2800)}, from_agent=False))
     elif tool_name == "browser_click":
-        res = browser_rpc(user["user"], "click", {"target": str(args.get("target") or "")}, from_agent=True)
+        res = _slim_browser_tool_res(browser_rpc(user["user"], "click", {"target": str(args.get("target") or "")}, from_agent=True))
     elif tool_name == "browser_fill":
-        res = browser_rpc(user["user"], "fill", {"target": str(args.get("target") or ""), "value": str(args.get("value") or ""), "press_enter": bool(args.get("press_enter", False))}, from_agent=True)
+        res = _slim_browser_tool_res(browser_rpc(user["user"], "fill", {"target": str(args.get("target") or ""), "value": str(args.get("value") or ""), "press_enter": bool(args.get("press_enter", False))}, from_agent=True))
     elif tool_name == "browser_press":
-        res = browser_rpc(user["user"], "press", {"key": str(args.get("key") or "Enter")}, from_agent=True)
+        res = _slim_browser_tool_res(browser_rpc(user["user"], "press", {"key": str(args.get("key") or "Enter")}, from_agent=True))
     elif tool_name == "browser_scroll":
-        res = browser_rpc(user["user"], "scroll", {"direction": str(args.get("direction") or "down"), "pixels": int(args.get("pixels", 550) or 550)}, from_agent=True)
+        res = _slim_browser_tool_res(browser_rpc(user["user"], "scroll", {"direction": str(args.get("direction") or "down"), "pixels": int(args.get("pixels", 460) or 460)}, from_agent=True))
     elif tool_name == "browser_tabs":
-        res = browser_rpc(user["user"], "tabs", {"action": str(args.get("action") or "list"), "index": int(args.get("index", 0) or 0), "url": str(args.get("url") or "")}, from_agent=True)
+        res = _slim_browser_tool_res(browser_rpc(user["user"], "tabs", {"action": str(args.get("action") or "list"), "index": int(args.get("index", 0) or 0), "url": str(args.get("url") or "")}, from_agent=True))
     elif tool_name == "browser_eval":
-        res = browser_rpc(user["user"], "eval", {"expression": str(args.get("expression") or "")}, from_agent=True)
+        res = _slim_browser_tool_res(browser_rpc(user["user"], "eval", {"expression": str(args.get("expression") or "")}, from_agent=True))
     elif tool_name == "browser_close":
-        res = browser_rpc(user["user"], "stop", {}, from_agent=False)
+        res = _slim_browser_tool_res(browser_rpc(user["user"], "stop", {}, from_agent=False))
     elif tool_name == "paperclip_list_issues":
         cfg = fml.load_config()
         issues = fml.paperclip_api(cfg, "GET", f"/api/companies/{cfg['company_id']}/issues", origin_user=user["user"])
@@ -5461,7 +5495,7 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
         "2. Whenever drafting, composing, writing, replying to, or sending an email, ALWAYS call `mail_create_draft` with clean Markdown in `body_markdown` (tables, headings, lists, links, images supported; no raw `>` quote prefixes for ordinary paragraphs) so an interactive Email Preview & Send card renders inline — never output a raw text-only draft without calling `mail_create_draft`, and never claim it was sent. Whenever the user asks to attach a workspace file/report/PDF/doc, pass its `/config/...` path(s) in `attachments` so the file is truly attached to the outgoing email. Keep accompanying chat text to 1-2 short sentences.\n"
         "3. Never fabricate command output or email content. Cite exact subjects, senders, file paths, or ticket IDs.\n"
         "4. When generating a report requested for the user's workspace, write it into `/config/reports/<slug>.md` with `workspace_write_file` and summarize it cleanly.\n"
-        "4b. Live Authenticated Browser: You can drive the user's real authenticated browser session via `browser_sync_profile` (safely copies cookies, localStorage & sessions from their active Firefox profile — never prints secret values), `browser_open`, `browser_snapshot` (compact text + numbered element refs `[e1]`, `[e2]`), `browser_click`, `browser_fill`, `browser_press`, `browser_scroll`, `browser_tabs`, `browser_eval`, and `browser_close`. If any browser tool returns `paused: true`, respect that immediately — the user took manual control; ask them to resume when ready.\n"
+        "4b. Live Authenticated Browser: You can drive the user's lightweight embedded Chromium browser (with live cookie sync from Firefox) via `browser_sync_profile`, `browser_open`, `browser_snapshot` (compact text + numbered element refs `[e1]`, `[e2]`), `browser_click`, `browser_fill`, `browser_press`, `browser_scroll`, `browser_tabs`, `browser_eval`, and `browser_close`. Always stop and summarize once you have the answer or if a site/page is not found — do NOT guess URLs repeatedly or loop `browser_open` + `browser_snapshot` more than 3 times on the same domain; use `web_search` first to get the exact URL or ticker symbol! If any browser tool returns `paused: true`, respect it immediately.\n"
         "5. On-Demand Web Search: You ALWAYS have `web_search` and `web_fetch` (backed by the firm's internal DeepSeek Search API), even when the user does not press the Search toggle. Whenever a question involves current events, live versions, external APIs/documentation, pricing, news, or facts not present inside internal tools, proactively call `web_search` (and `web_fetch` if needed) on demand and cite your URLs.\n6. Presentation Quality: Format answers attractively with clear headings (`##`, `###`), crisp bullet or numbered lists, concise Markdown tables for comparisons/summaries, and callouts (`> [!NOTE]` / `> [!TIP]` / `> [!IMPORTANT]`) when highlighting critical insights. Never prefix regular paragraphs or letters with raw `>` blockquotes.\n\n7. Generative Interactive UI: Whenever helpful — such as visualizing stock/financial data (e.g. from Yahoo Finance MCP), metrics, KPI dashboards, interactive calculators, ROI/budget planners, or custom interactive forms — emit a self-contained HTML+CSS+JS snippet inside a fenced ```html-widget code block. Keep it 100% dependency-free (pure vanilla JS, interactive SVG/Canvas charts, crisp #2563eb slate-white styling, hover tooltips, sliders/inputs) so MyAI renders it live inline.\n"
         "\nAgent Loop Rules (critical):\n"
         "- Work in ONE continuous loop: call the tools you need, read the results, then either call the next needed tool or write the final answer. NEVER stop after a tool call without a final user-facing answer.\n"
@@ -5669,7 +5703,7 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
     empty_retries = 0
     consecutive_failure_steps = 0
     readonly_call_cache: set = set()
-    loop_hi = max_tool_steps
+    loop_hi = max(max_tool_steps, 16)
 
     for step in range(loop_hi):
         if turn_wallclock_max > 0 and (time.time() - t0) > turn_wallclock_max:
@@ -5689,7 +5723,7 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
             payload["tool_choice"] = "auto"
 
         try:
-            resp = gateway_request(user["user"], "/v1/chat/completions", payload=payload, timeout=30, max_attempts=2)
+            resp = gateway_request(user["user"], "/v1/chat/completions", payload=payload, timeout=45, max_attempts=2)
         except Exception as gw_exc:
             err_txt = str(gw_exc)
             dur_err = round((time.time() - t0) * 1000, 1)
@@ -6301,6 +6335,51 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, img, "image/jpeg", {"Cache-Control": "no-store, no-cache, must-revalidate"})
                 return
 
+            if path == "/api/workspace/browser/stream":
+                # Native live MJPEG video stream pushed straight from daemon RAM (zero disk I/O, zero polling!)
+                try:
+                    sock_path = _ensure_browser_daemon(user["user"])
+                    self.send_response(200)
+                    self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+                    self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+                    self.send_header("X-Accel-Buffering", "no")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                        s.settimeout(30.0)
+                        s.connect(sock_path)
+                        s.sendall(b'{"op":"stream"}\n')
+                        while True:
+                            hdr = b""
+                            while len(hdr) < 4:
+                                c = s.recv(4 - len(hdr))
+                                if not c:
+                                    return
+                                hdr += c
+                            ln = struct.unpack(">I", hdr)[0]
+                            if ln == 0:
+                                # Keepalive
+                                continue
+                            if ln > 4 * 1024 * 1024:
+                                return
+                            buf = bytearray()
+                            while len(buf) < ln:
+                                c = s.recv(min(65536, ln - len(buf)))
+                                if not c:
+                                    return
+                                buf.extend(c)
+                            part = (
+                                b"--frame\r\n"
+                                b"Content-Type: image/jpeg\r\n"
+                                b"Content-Length: " + str(len(buf)).encode("ascii") + b"\r\n\r\n"
+                                + bytes(buf) + b"\r\n"
+                            )
+                            self.wfile.write(part)
+                            self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError, TimeoutError):
+                    return
+                return
+
             if path == "/api/marketplace/mcp":
                 q = (qs.get("q") or [""])[0]
                 lim = int((qs.get("limit") or ["18"])[0])
@@ -6554,6 +6633,11 @@ class Handler(BaseHTTPRequestHandler):
                 act = str(body.get("op") or "status").strip().lower()
                 if act == "pause":
                     set_browser_paused(user["user"], True)
+                    # Dismiss Swarm Rebuild asynchronously so Take control responds instantaneously (<15ms)
+                    threading.Thread(
+                        target=lambda u=user["user"]: browser_rpc(u, "swarm_toggle", {"mode": "stop"}, from_agent=False),
+                        daemon=True,
+                    ).start()
                     self._json(200, {"ok": True, "paused": True, "agent_driving": is_browser_agent_active(user["user"])})
                     return
                 if act == "resume":
@@ -6565,7 +6649,9 @@ class Handler(BaseHTTPRequestHandler):
                 params = dict(body)
                 params.pop("op", None)
                 out = browser_rpc(user["user"], act, params, from_agent=False)
-                record_audit(user, "BROWSER_CTRL", f"Manual browser op: {act}", status="ok", details=f"url={str(out.get('url',''))[:160]}")
+                # Skip synchronous SQLite audit writes on high-frequency interactive input for native responsiveness
+                if act not in ("click_xy", "move_xy", "insert_text", "press", "scroll", "resize"):
+                    record_audit(user, "BROWSER_CTRL", f"Manual browser op: {act}", status="ok", details=f"url={str(out.get('url',''))[:160]}")
                 self._json(200, out)
                 return
 

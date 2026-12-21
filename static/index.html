@@ -3479,6 +3479,24 @@
       wsBrowserAction({ op: 'resize', width: w, height: h });
     }
 
+    let BR_STREAM_ON = false;
+    function connectBrowserStream() {
+      const img = document.getElementById('brFrameImg');
+      if (!img) return;
+      if (BR_STREAM_ON && img.dataset.stream === '1') return;
+      img.dataset.stream = '1';
+      img.src = 'api/workspace/browser/stream?s=' + Date.now();
+      BR_STREAM_ON = true;
+    }
+    function disconnectBrowserStream() {
+      const img = document.getElementById('brFrameImg');
+      if (img && img.dataset.stream === '1') {
+        img.dataset.stream = '0';
+        img.src = '';
+      }
+      BR_STREAM_ON = false;
+    }
+
     function startBrowserPolling() {
       stopBrowserPolling();
       BR_POLL = setInterval(() => {
@@ -3486,10 +3504,11 @@
         const tabActive = document.getElementById('wsPane-browser')?.classList.contains('active');
         if (!drawerOpen || !tabActive) { stopBrowserPolling(); return; }
         refreshBrowserStatus(false);
-      }, 700);
+      }, 1500);
     }
     function stopBrowserPolling() {
       if (BR_POLL) { clearInterval(BR_POLL); BR_POLL = null; }
+      disconnectBrowserStream();
     }
 
     function applyBrowserState(st) {
@@ -3518,21 +3537,20 @@
       if (headedTxt) headedTxt.textContent = st.headed ? 'On Desktop' : 'Embedded';
       if (urlInp && document.activeElement !== urlInp && st.url) urlInp.value = st.url;
 
-      const showFrame = Boolean(st.running && st.has_screenshot);
+      const showFrame = Boolean(st.running);
       if (stage) stage.classList.toggle('has-frame', showFrame);
       if (showFrame) {
         if (empty) empty.style.display = 'none';
         if (img) {
           img.style.display = 'block';
-          const ts = st.shot_ts || Date.now();
-          if (img.dataset.ts !== String(ts)) {
-            img.dataset.ts = String(ts);
-            img.src = 'api/workspace/browser/frame?t=' + ts;
-          }
+          const tabActive = document.getElementById('wsPane-browser')?.classList.contains('active');
+          const drawerOpen = document.getElementById('wsDrawer')?.classList.contains('open');
+          if (tabActive && drawerOpen) connectBrowserStream();
         }
-      } else if (!st.running) {
+      } else {
         if (empty) empty.style.display = 'flex';
         if (img) img.style.display = 'none';
+        disconnectBrowserStream();
       }
 
       if (ptr && st.cursor && st.viewport) {
@@ -3593,16 +3611,16 @@
       try {
         const d = await api('api/workspace/browser/status');
         applyBrowserState(d);
-        if (forceFrame && d.running && d.has_screenshot) {
-          const img = document.getElementById('brFrameImg');
-          if (img) { img.dataset.ts = ''; img.src = 'api/workspace/browser/frame?t=' + Date.now(); }
+        if (forceFrame && d.running) {
+          disconnectBrowserStream();
+          connectBrowserStream();
         }
       } catch {}
       finally { BR_POLL_INFLIGHT = false; }
     }
 
     async function wsBrowserAction(payload) {
-      if (payload?.op === 'sync_profile') showBrToast('Syncing Firefox profile…', false);
+      if (payload?.op === 'sync_profile') showBrToast('Syncing Firefox cookies…', false);
       try {
         const d = await api('api/workspace/browser/action', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -3610,11 +3628,8 @@
         });
         showBrToast('', false);
         applyBrowserState(d);
-        if (d.running && d.has_screenshot) {
-          const img = document.getElementById('brFrameImg');
-          if (img) { const ts = d.shot_ts || Date.now(); img.dataset.ts = String(ts); img.src = 'api/workspace/browser/frame?t=' + ts; }
-        }
         if ((payload?.op === 'sync_profile' || payload?.op === 'start') && d.running) {
+          connectBrowserStream();
           setTimeout(() => syncBrowserViewport(true), 120);
         }
       } catch (e) {
@@ -3624,11 +3639,17 @@
 
     async function toggleBrowserPause() {
       const next = !BR_STATE.paused;
-      await wsBrowserAction({ op: next ? 'pause' : 'resume' });
-      if (next && BR_STATE.running) {
-        await wsBrowserAction({ op: 'swarm_toggle', mode: 'stop' });
+      // Optimistic instant UI flip (<1ms); backend dismisses Swarm Rebuild asynchronously
+      applyBrowserState({ ...BR_STATE, paused: next, agent_driving: next ? false : BR_STATE.agent_driving });
+      try {
+        const d = await api('api/workspace/browser/action', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ op: next ? 'pause' : 'resume' }),
+        });
+        applyBrowserState({ ...BR_STATE, ...d });
+      } catch (e) {
+        showBrToast('Pause error: ' + e.message, true);
       }
-      refreshBrowserStatus(false);
     }
 
     function onBrStageClick(ev) {

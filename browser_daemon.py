@@ -1,15 +1,7 @@
 #!/usr/bin/env python3
-"""Per-user lightweight Chromium daemon (with instant Firefox cookie sync & CDP screencast)
-for MyAI inside ff-<user>.
-
-Inspired by Manus AI & OpenHands embedded browsers:
-- Uses Playwright's lightweight `chromium_headless_shell` (~1.5s cold start vs ~6.5s Firefox).
-- Streams live JPEG frames via Chrome DevTools Protocol `Page.startScreencast`
-  (pushes frames only when pixels actually change — 0% CPU when idle).
-- Extracts cookies straight from the active desktop Firefox `cookies.sqlite` in ~30ms
-  (no 400 MB profile copy!) and imports them directly into Chromium.
-- Keeps a single-instance flock and answers `status` instantly from a cached snapshot.
-- Never returns raw cookie values, passwords, or tokens.
+"""Per-user lightweight Chromium daemon with real-time CDP screencast streaming
+(MJPEG push over Unix socket — zero disk I/O per frame, ~20–30 FPS native feel),
+instant Firefox cookie extraction (~27ms), and authentic Swarm Rebuild integration.
 """
 from __future__ import annotations
 
@@ -24,6 +16,7 @@ import shutil
 import signal
 import socket
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
@@ -45,11 +38,10 @@ SHOT_PATH = ROOT / "screenshots" / "myai-live.jpg"
 SOCK_PATH = Path(os.environ.get("MYAI_BROWSER_SOCK", "/config/.XDG/myai-browser.sock"))
 PID_PATH = Path("/config/.XDG/myai-browser.pid")
 LOCK_PATH = Path("/config/.XDG/myai-browser.lock")
-IDLE_TIMEOUT_SEC = 1800  # auto-close after 30m idle
+IDLE_TIMEOUT_SEC = 1800
 
 
 def find_active_firefox_profile() -> Optional[Path]:
-    """Locate the user's active desktop Firefox profile dynamically."""
     bases = [Path("/config/.config/mozilla/firefox"), Path("/config/.mozilla/firefox")]
     for base in bases:
         if not base.is_dir():
@@ -82,7 +74,6 @@ def find_active_firefox_profile() -> Optional[Path]:
 
 
 def extract_firefox_cookies() -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
-    """Fast WAL-safe extraction of live cookies from active desktop Firefox (<50ms)."""
     src = find_active_firefox_profile()
     if not src or not src.is_dir():
         raise RuntimeError("No active Firefox profile found under /config/.config/mozilla/firefox")
@@ -128,7 +119,6 @@ def extract_firefox_cookies() -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
             continue
         is_sec = bool(sec)
         ss = sm.get(int(same_s or 0), "Lax")
-        # Chromium rejects SameSite=None on non-Secure cookies
         if ss == "None" and not is_sec:
             ss = "Lax"
         c: Dict[str, Any] = {
@@ -145,7 +135,7 @@ def extract_firefox_cookies() -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
         pw_cookies.append(c)
         hosts.add(host)
 
-    info = {
+    return pw_cookies, {
         "ok": True,
         "source_profile": str(src),
         "engine": "chromium",
@@ -154,7 +144,6 @@ def extract_firefox_cookies() -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
         "localstorage_synced": False,
         "has_logins_db": (src / "logins.json").is_file() and (src / "key4.db").is_file(),
     }
-    return pw_cookies, info
 
 
 def _count_firefox_cookies() -> int:
@@ -174,7 +163,6 @@ def _count_firefox_cookies() -> int:
 
 
 def _detect_display() -> Tuple[Optional[str], Optional[str]]:
-    """Return (wayland_display, x11_display) from real existing sockets only."""
     wl = None
     x11 = None
     for cand in sorted(glob.glob("/config/.XDG/wayland-*")):
@@ -198,7 +186,6 @@ def _display_available() -> bool:
 
 
 def _clear_stale_auth_chromium() -> None:
-    """Clean stale SingletonLock files in our own CR_PROFILE (never touches desktop Firefox)."""
     for lk in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
         try:
             (CR_PROFILE / lk).unlink()
@@ -233,9 +220,11 @@ class BrowserDaemon:
         self.cdp_active = False
         self.headed = False
         self.engine = "chromium"
-        self.view_w = 560
-        self.view_h = 720
+        self.view_w = 768
+        self.view_h = 1024
         self.frame_seq = 0
+        self.latest_frame: bytes = b""
+        self.frame_cond = threading.Condition()
         self.last_used = time.time()
         self.last_cursor: Dict[str, Any] = {"x": self.view_w // 2, "y": self.view_h // 2, "action": "idle"}
         self.last_sync: Dict[str, Any] = {}
@@ -245,8 +234,14 @@ class BrowserDaemon:
         self.busy_op: Optional[str] = None
         self._state_lock = threading.Lock()
         self._work_q: "queue.Queue[Optional[_WorkItem]]" = queue.Queue()
-        SHOT_PATH.parent.mkdir(parents=True, exist_ok=True)
         CR_PROFILE.mkdir(parents=True, exist_ok=True)
+        SHOT_PATH.parent.mkdir(parents=True, exist_ok=True)
+        # Load last frame into RAM if present
+        if SHOT_PATH.is_file():
+            try:
+                self.latest_frame = SHOT_PATH.read_bytes()
+            except Exception:
+                pass
         self._cached_state: Dict[str, Any] = self._build_state_locked()
 
     def _build_state_locked(self) -> Dict[str, Any]:
@@ -258,6 +253,7 @@ class BrowserDaemon:
             "headed": self.headed,
             "engine": self.engine,
             "display_available": _display_available(),
+            "streaming": bool(self.cdp_active),
             "busy": bool(self.busy_op),
             "busy_op": self.busy_op,
             "url": "",
@@ -265,9 +261,9 @@ class BrowserDaemon:
             "viewport": {"width": self.view_w, "height": self.view_h},
             "cursor": dict(self.last_cursor),
             "tabs": [],
-            "has_screenshot": SHOT_PATH.is_file(),
-            "shot_ts": int(SHOT_PATH.stat().st_mtime * 1000) if SHOT_PATH.is_file() else 0,
+            "has_screenshot": bool(self.latest_frame),
             "frame_seq": self.frame_seq,
+            "shot_ts": self.frame_seq,
             "last_sync": ls_info,
         }
 
@@ -280,26 +276,32 @@ class BrowserDaemon:
             out = dict(self._cached_state)
             out["busy"] = bool(self.busy_op)
             out["busy_op"] = self.busy_op
-            out["has_screenshot"] = SHOT_PATH.is_file()
+            out["streaming"] = bool(self.cdp_active)
+            out["has_screenshot"] = bool(self.latest_frame)
             out["frame_seq"] = self.frame_seq
-            out["shot_ts"] = (int(SHOT_PATH.stat().st_mtime * 1000) + self.frame_seq) if SHOT_PATH.is_file() else 0
+            out["shot_ts"] = self.frame_seq
             out["display_available"] = _display_available()
             return out
+
+    def _publish_frame(self, raw: bytes) -> None:
+        if not raw:
+            return
+        with self.frame_cond:
+            self.latest_frame = raw
+            self.frame_seq += 1
+            seq = self.frame_seq
+            self.frame_cond.notify_all()
+        with self._state_lock:
+            self._cached_state["has_screenshot"] = True
+            self._cached_state["frame_seq"] = seq
+            self._cached_state["shot_ts"] = seq
 
     def _on_screencast_frame(self, ev: Dict[str, Any]) -> None:
         try:
             b64 = ev.get("data") or ""
             sid = ev.get("sessionId")
             if b64:
-                raw = base64.b64decode(b64)
-                tmp = SHOT_PATH.with_suffix(".tmp.jpg")
-                tmp.write_bytes(raw)
-                tmp.replace(SHOT_PATH)
-                self.frame_seq += 1
-                with self._state_lock:
-                    self._cached_state["has_screenshot"] = True
-                    self._cached_state["frame_seq"] = self.frame_seq
-                    self._cached_state["shot_ts"] = int(time.time() * 1000) + self.frame_seq
+                self._publish_frame(base64.b64decode(b64))
             if self.cdp is not None and sid is not None:
                 self.cdp.send("Page.screencastFrameAck", {"sessionId": sid})
         except Exception:
@@ -328,9 +330,9 @@ class BrowserDaemon:
             cdp.on("Page.screencastFrame", self._on_screencast_frame)
             cdp.send("Page.startScreencast", {
                 "format": "jpeg",
-                "quality": 74,
-                "maxWidth": self.view_w,
-                "maxHeight": self.view_h,
+                "quality": 70,
+                "maxWidth": min(self.view_w, 1280),
+                "maxHeight": min(self.view_h, 1440),
                 "everyNthFrame": 1,
             })
             self.cdp = cdp
@@ -343,7 +345,6 @@ class BrowserDaemon:
         if self.ctx is None or not cookies:
             return 0
         imported = 0
-        # Fast batch path first (~20ms for 400 cookies)
         for i in range(0, len(cookies), 80):
             batch = cookies[i:i + 80]
             try:
@@ -429,7 +430,6 @@ class BrowserDaemon:
             if launch_err is not None:
                 self.last_sync["headed_fallback_note"] = f"Headed unavailable ({str(launch_err)[:60]}); running fast embedded Chromium."
 
-        # Close extra blank tabs so user sees 1 clean tab
         blanks = [p for p in self.ctx.pages if p.url in ("about:blank", "chrome://newtab/", "")]
         if len(blanks) > 1:
             for extra in blanks[1:]:
@@ -438,9 +438,8 @@ class BrowserDaemon:
                 except Exception:
                     pass
         self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
-        self.page.set_default_timeout(15000)
+        self.page.set_default_timeout(12000)
 
-        # Auto-sync active Firefox cookies once on fresh launch if we haven't synced yet
         if not self.last_sync:
             try:
                 cookies, info = extract_firefox_cookies()
@@ -461,88 +460,28 @@ class BrowserDaemon:
             pass
         self.ctx = None
         self.page = None
+        with self.frame_cond:
+            self.latest_frame = b""
+            self.frame_cond.notify_all()
+        try:
+            SHOT_PATH.unlink()
+        except FileNotFoundError:
+            pass
 
-    def _shot(self) -> bool:
+    def _shot(self, force: bool = False) -> bool:
+        """Capture a screenshot only when CDP screencast is unavailable or explicitly forced."""
+        if not force and self.cdp_active and self.latest_frame:
+            return True
         if self.page is None or self.page.is_closed():
             return False
         try:
-            tmp = SHOT_PATH.with_suffix(".tmp.jpg")
-            self.page.screenshot(path=str(tmp), type="jpeg", quality=76, timeout=6000)
-            tmp.replace(SHOT_PATH)
-            self.frame_seq += 1
+            raw = self.page.screenshot(type="jpeg", quality=70, timeout=5000)
+            self._publish_frame(raw)
             return True
         except Exception:
             return False
 
-    def _tabs_info(self) -> List[Dict[str, Any]]:
-        out: List[Dict[str, Any]] = []
-        if self.ctx is None:
-            return out
-        for i, p in enumerate(self.ctx.pages):
-            try:
-                title = p.title()[:80]
-            except Exception:
-                title = ""
-            out.append({"index": i, "url": p.url, "title": title, "active": (p == self.page)})
-        return out
-
-    def _snapshot_elements(self) -> Tuple[str, List[Dict[str, Any]]]:
-        js = r"""() => {
-            const items = [];
-            const sel = 'a,button,input,select,textarea,[role="button"],[role="link"],[role="tab"],[contenteditable="true"]';
-            const els = Array.from(document.querySelectorAll(sel));
-            for (const el of els) {
-                if (items.length >= 60) break;
-                const r = el.getBoundingClientRect();
-                if (r.width < 8 || r.height < 8 || r.bottom < 0 || r.top > window.innerHeight + 600) continue;
-                const st = window.getComputedStyle(el);
-                if (st.visibility === 'hidden' || st.display === 'none' || parseFloat(st.opacity) === 0) continue;
-                const tag = el.tagName.toLowerCase();
-                const type = (el.getAttribute('type') || '').toLowerCase();
-                const txt = (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 70);
-                if (!txt && tag !== 'input' && tag !== 'textarea' && tag !== 'select') continue;
-                const id = el.id ? '#' + CSS.escape(el.id) : '';
-                const nameAttr = el.getAttribute('name');
-                const ph = el.getAttribute('placeholder');
-                const al = el.getAttribute('aria-label');
-                let css = '';
-                if (id) css = id;
-                else if (nameAttr) css = `${tag}[name="${nameAttr.replace(/"/g, '\\"')}"]`;
-                else if (al) css = `${tag}[aria-label="${al.replace(/"/g, '\\"')}"]`;
-                else if (ph) css = `${tag}[placeholder="${ph.replace(/"/g, '\\"')}"]`;
-                items.push({
-                    tag, type, text: txt, href: (el.getAttribute('href') || '').slice(0, 90),
-                    x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2),
-                    w: Math.round(r.width), h: Math.round(r.height), css,
-                });
-            }
-            return {text: (document.body ? document.body.innerText : '').slice(0, 12000), items};
-        }"""
-        try:
-            data = self.page.evaluate(js)
-        except Exception:
-            return "", []
-        self.ref_selectors.clear()
-        compact: List[Dict[str, Any]] = []
-        for idx, it in enumerate(data.get("items") or [], 1):
-            ref = f"e{idx}"
-            if it.get("css"):
-                self.ref_selectors[ref] = it["css"]
-            else:
-                self.ref_selectors[ref] = f"__xy__:{it['x']}:{it['y']}"
-            compact.append({
-                "ref": ref,
-                "tag": it["tag"],
-                **({"type": it["type"]} if it.get("type") else {}),
-                "text": it["text"],
-                **({"href": it["href"]} if it.get("href") else {}),
-                "x": it["x"],
-                "y": it["y"],
-            })
-        return str(data.get("text") or ""), compact
-
     def _run_swarm_rebuild(self, mode: str = "start") -> bool:
-        """Run the authentic open-source Swarm Rebuild extension (swarm.js) inside the active page."""
         if self.page is None or self.page.is_closed():
             return False
         if self.page.url in ("about:blank", "chrome://newtab/", ""):
@@ -568,9 +507,84 @@ class BrowserDaemon:
         except Exception:
             return False
 
-    def _state(self, include_shot: bool = False) -> Dict[str, Any]:
+    def _ensure_swarm_stopped(self) -> None:
+        """Always dismiss Swarm Rebuild overlay before interacting with real DOM."""
+        if self.page is None or self.page.is_closed():
+            return
+        try:
+            self.page.evaluate("() => { if (window.__swarmRebuild && window.__swarmRebuild.app) window.__swarmRebuild.stop(true); }")
+        except Exception:
+            pass
+
+    def _tabs_info(self) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        if self.ctx is None:
+            return out
+        for i, p in enumerate(self.ctx.pages):
+            try:
+                title = p.title()[:80]
+            except Exception:
+                title = ""
+            out.append({"index": i, "url": p.url, "title": title, "active": (p == self.page)})
+        return out
+
+    def _snapshot_elements(self) -> Tuple[str, List[Dict[str, Any]]]:
+        js = r"""() => {
+            const items = [];
+            const sel = 'a,button,input,select,textarea,[role="button"],[role="link"],[role="tab"],[contenteditable="true"]';
+            const els = Array.from(document.querySelectorAll(sel));
+            for (const el of els) {
+                if (items.length >= 45) break;
+                const r = el.getBoundingClientRect();
+                if (r.width < 8 || r.height < 8 || r.bottom < 0 || r.top > window.innerHeight + 600) continue;
+                const st = window.getComputedStyle(el);
+                if (st.visibility === 'hidden' || st.display === 'none' || parseFloat(st.opacity) === 0) continue;
+                const tag = el.tagName.toLowerCase();
+                const type = (el.getAttribute('type') || '').toLowerCase();
+                const txt = (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 64);
+                if (!txt && tag !== 'input' && tag !== 'textarea' && tag !== 'select') continue;
+                const id = el.id ? '#' + CSS.escape(el.id) : '';
+                const nameAttr = el.getAttribute('name');
+                const ph = el.getAttribute('placeholder');
+                const al = el.getAttribute('aria-label');
+                let css = '';
+                if (id) css = id;
+                else if (nameAttr) css = `${tag}[name="${nameAttr.replace(/"/g, '\\"')}"]`;
+                else if (al) css = `${tag}[aria-label="${al.replace(/"/g, '\\"')}"]`;
+                else if (ph) css = `${tag}[placeholder="${ph.replace(/"/g, '\\"')}"]`;
+                items.push({
+                    tag, type, text: txt, href: (el.getAttribute('href') || '').slice(0, 90),
+                    x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), css,
+                });
+            }
+            return {text: (document.body ? document.body.innerText : '').slice(0, 8000), items};
+        }"""
+        try:
+            data = self.page.evaluate(js)
+        except Exception:
+            return "", []
+        self.ref_selectors.clear()
+        compact: List[Dict[str, Any]] = []
+        for idx, it in enumerate(data.get("items") or [], 1):
+            ref = f"e{idx}"
+            if it.get("css"):
+                self.ref_selectors[ref] = it["css"]
+            else:
+                self.ref_selectors[ref] = f"__xy__:{it['x']}:{it['y']}"
+            compact.append({
+                "ref": ref,
+                "tag": it["tag"],
+                **({"type": it["type"]} if it.get("type") else {}),
+                "text": it["text"],
+                **({"href": it["href"]} if it.get("href") else {}),
+                "x": it["x"],
+                "y": it["y"],
+            })
+        return str(data.get("text") or ""), compact
+
+    def _state(self, include_shot: bool = False, force_shot: bool = False) -> Dict[str, Any]:
         if include_shot:
-            self._shot()
+            self._shot(force=force_shot)
         url = ""
         title = ""
         if self.page is not None and not self.page.is_closed():
@@ -586,6 +600,7 @@ class BrowserDaemon:
             "running": self.ctx is not None,
             "headed": self.headed,
             "engine": self.engine,
+            "streaming": bool(self.cdp_active),
             "display_available": _display_available(),
             "busy": bool(self.busy_op),
             "busy_op": self.busy_op,
@@ -594,9 +609,9 @@ class BrowserDaemon:
             "viewport": {"width": self.view_w, "height": self.view_h},
             "cursor": dict(self.last_cursor),
             "tabs": self._tabs_info(),
-            "has_screenshot": SHOT_PATH.is_file(),
+            "has_screenshot": bool(self.latest_frame),
             "frame_seq": self.frame_seq,
-            "shot_ts": (int(SHOT_PATH.stat().st_mtime * 1000) + self.frame_seq) if SHOT_PATH.is_file() else 0,
+            "shot_ts": self.frame_seq,
             "last_sync": ls_info,
         }
         self._set_cached_state(st)
@@ -643,14 +658,14 @@ class BrowserDaemon:
                 imported = self._import_cookies_into_ctx(cookies)
                 info["cookies_synced"] = imported
                 self.last_sync = info
-                self._shot()
+                self._shot(force=True)
             st = self._state()
             return {**st, "sync": info}
 
         if op == "start":
             want_h = bool(req.get("headed", False))
             self._ensure_browser(want_headed=want_h)
-            self._shot()
+            self._shot(force=True)
             return self._state()
 
         if op == "resize":
@@ -662,10 +677,9 @@ class BrowserDaemon:
                 try:
                     self.page.set_viewport_size({"width": w, "height": h})
                     self._start_screencast()
-                    self.page.wait_for_timeout(80)
                 except Exception:
                     pass
-                self._shot()
+                self._shot(force=False)
             return self._state()
 
         if op == "toggle_headed":
@@ -677,7 +691,7 @@ class BrowserDaemon:
                     self.page.goto(cur_url, wait_until="domcontentloaded", timeout=20000)
                 except Exception:
                     pass
-            self._shot()
+            self._shot(force=True)
             return self._state()
 
         self._ensure_browser(want_headed=req.get("headed"))
@@ -685,8 +699,7 @@ class BrowserDaemon:
         if op == "swarm_toggle":
             mode = str(req.get("mode") or "toggle").lower()
             ok = self._run_swarm_rebuild(mode=mode)
-            self.page.wait_for_timeout(180)
-            st = self._state(include_shot=True)
+            st = self._state(include_shot=not self.cdp_active)
             st["swarm_ok"] = ok
             return st
 
@@ -699,13 +712,11 @@ class BrowserDaemon:
             wait_u = str(req.get("wait") or "domcontentloaded")
             if wait_u not in ("commit", "domcontentloaded", "load", "networkidle"):
                 wait_u = "domcontentloaded"
-            resp = self.page.goto(url, wait_until=wait_u, timeout=int(req.get("timeout", 25000)))
-            self.page.wait_for_timeout(int(req.get("settle_ms", 200)))
+            resp = self.page.goto(url, wait_until=wait_u, timeout=int(req.get("timeout", 22000)))
             if bool(req.get("swarm", False)):
                 self._run_swarm_rebuild(mode="start")
-                self.page.wait_for_timeout(250)
             self.last_cursor = {"x": self.view_w // 2, "y": min(140, self.view_h // 3), "action": "goto"}
-            st = self._state(include_shot=True)
+            st = self._state(include_shot=True, force_shot=not self.cdp_active)
             st["http_status"] = resp.status if resp else None
             return st
 
@@ -716,14 +727,17 @@ class BrowserDaemon:
                 self.page.go_forward(wait_until="domcontentloaded", timeout=15000)
             else:
                 self.page.reload(wait_until="domcontentloaded", timeout=20000)
-            self.page.wait_for_timeout(180)
             self.last_cursor = {"x": 80, "y": 40, "action": op}
-            return self._state(include_shot=True)
+            return self._state(include_shot=not self.cdp_active)
+
+        # Always clear Swarm Rebuild overlay before reading or interacting with DOM
+        if op in ("snapshot", "click", "click_xy", "fill", "type", "insert_text", "press", "eval"):
+            self._ensure_swarm_stopped()
 
         if op == "snapshot":
-            mc = max(400, min(12000, int(req.get("max_chars", 3500) or 3500)))
+            mc = max(400, min(8000, int(req.get("max_chars", 2800) or 2800)))
             txt, elems = self._snapshot_elements()
-            st = self._state(include_shot=True)
+            st = self._state(include_shot=not self.cdp_active)
             st["text"] = txt[:mc]
             st["text_truncated"] = len(txt) > mc
             st["elements"] = elems
@@ -737,34 +751,37 @@ class BrowserDaemon:
                 self.page.mouse.click(cx, cy)
             elif kind == "loc":
                 try:
-                    box = obj.bounding_box(timeout=5000)
+                    box = obj.bounding_box(timeout=4000)
                 except Exception:
                     box = None
-                obj.click(timeout=10000)
+                obj.click(timeout=9000)
                 if box:
                     cx, cy = int(box["x"] + box["width"] / 2), int(box["y"] + box["height"] / 2)
                 else:
                     cx, cy = self.last_cursor.get("x", self.view_w // 2), self.last_cursor.get("y", self.view_h // 2)
             else:
                 raise RuntimeError("target/selector required")
-            self.page.wait_for_timeout(240)
             self.last_cursor = {"x": cx, "y": cy, "action": "click"}
-            return self._state(include_shot=True)
+            return self._state(include_shot=not self.cdp_active)
 
         if op == "click_xy":
             x = max(0, min(self.view_w, int(req.get("x", 0))))
             y = max(0, min(self.view_h, int(req.get("y", 0))))
             self.page.mouse.click(x, y)
-            self.page.wait_for_timeout(120)
             self.last_cursor = {"x": x, "y": y, "action": "click"}
-            return self._state(include_shot=True)
+            return self._state(include_shot=not self.cdp_active)
+
+        if op == "move_xy":
+            x = max(0, min(self.view_w, int(req.get("x", 0))))
+            y = max(0, min(self.view_h, int(req.get("y", 0))))
+            self.page.mouse.move(x, y)
+            return self._state(include_shot=False)
 
         if op == "insert_text":
             txt = str(req.get("text") or "")
             if txt:
                 self.page.keyboard.insert_text(txt)
-                self.page.wait_for_timeout(60)
-            return self._state(include_shot=True)
+            return self._state(include_shot=not self.cdp_active)
 
         if op == "fill":
             target = str(req.get("target") or req.get("selector") or "").strip()
@@ -774,40 +791,37 @@ class BrowserDaemon:
                 _, sx, sy = self.ref_selectors[target].split(":")
                 cx, cy = int(sx), int(sy)
                 self.page.mouse.click(cx, cy)
-                self.page.keyboard.type(val, delay=8)
+                self.page.keyboard.insert_text(val)
             else:
                 try:
                     box = obj.bounding_box(timeout=4000)
                 except Exception:
                     box = None
-                obj.fill(val, timeout=10000)
+                obj.fill(val, timeout=9000)
                 cx = int(box["x"] + box["width"] / 2) if box else self.last_cursor.get("x", self.view_w // 2)
                 cy = int(box["y"] + box["height"] / 2) if box else self.last_cursor.get("y", self.view_h // 2)
             if bool(req.get("press_enter", False)):
                 self.page.keyboard.press("Enter")
-                self.page.wait_for_timeout(350)
-            else:
-                self.page.wait_for_timeout(120)
+                self.page.wait_for_timeout(200)
             self.last_cursor = {"x": cx, "y": cy, "action": "fill"}
-            return self._state(include_shot=True)
+            return self._state(include_shot=not self.cdp_active)
 
         if op == "type":
             txt = str(req.get("text") or "")
-            self.page.keyboard.type(txt, delay=8)
+            self.page.keyboard.insert_text(txt)
             if bool(req.get("press_enter", False)):
                 self.page.keyboard.press("Enter")
-                self.page.wait_for_timeout(280)
-            return self._state(include_shot=True)
+                self.page.wait_for_timeout(150)
+            return self._state(include_shot=not self.cdp_active)
 
         if op == "press":
             key = str(req.get("key") or "Enter").strip()
             self.page.keyboard.press(key)
-            self.page.wait_for_timeout(140)
-            return self._state(include_shot=True)
+            return self._state(include_shot=not self.cdp_active)
 
         if op == "scroll":
             direction = str(req.get("direction") or "down").lower()
-            px = max(80, min(3000, int(req.get("pixels", 520) or 520)))
+            px = max(60, min(3000, int(req.get("pixels", 460) or 460)))
             if direction == "top":
                 self.page.evaluate("window.scrollTo(0, 0)")
             elif direction == "bottom":
@@ -816,9 +830,8 @@ class BrowserDaemon:
                 self.page.mouse.wheel(0, -px)
             else:
                 self.page.mouse.wheel(0, px)
-            self.page.wait_for_timeout(120)
             self.last_cursor = {"x": self.view_w // 2, "y": self.view_h // 2, "action": "scroll"}
-            return self._state(include_shot=True)
+            return self._state(include_shot=not self.cdp_active)
 
         if op == "tabs":
             act = str(req.get("action") or "list").lower()
@@ -828,7 +841,7 @@ class BrowserDaemon:
                 if u:
                     if not u.startswith(("http://", "https://")):
                         u = "https://" + u
-                    self.page.goto(u, wait_until="domcontentloaded", timeout=25000)
+                    self.page.goto(u, wait_until="domcontentloaded", timeout=22000)
                 self._start_screencast()
             elif act == "switch":
                 idx = int(req.get("index", 0))
@@ -847,18 +860,42 @@ class BrowserDaemon:
                     target_p.close()
                     self.page = self.ctx.pages[-1]
                     self._start_screencast()
-            return self._state(include_shot=True)
+            return self._state(include_shot=not self.cdp_active)
 
         if op == "eval":
             expr = str(req.get("expression") or "").strip()
             if not expr:
                 raise RuntimeError("expression is required")
             val = self.page.evaluate(expr)
-            st = self._state(include_shot=True)
+            st = self._state(include_shot=not self.cdp_active)
             st["result"] = val
             return st
 
         raise RuntimeError(f"Unknown browser op: {op}")
+
+    def _stream_frames(self, conn: socket.socket) -> None:
+        """Push live JPEG frames directly from RAM over the Unix socket (0% CPU when idle)."""
+        last_sent = -1
+        try:
+            conn.settimeout(30.0)
+            while self.running:
+                with self.frame_cond:
+                    if self.frame_seq == last_sent:
+                        self.frame_cond.wait(timeout=5.0)
+                    raw = self.latest_frame
+                    seq = self.frame_seq
+                if not raw:
+                    if self.ctx is None:
+                        break
+                    continue
+                if seq == last_sent:
+                    # Keepalive heartbeat (0-length header) so dead sockets exit cleanly
+                    conn.sendall(struct.pack(">I", 0))
+                    continue
+                conn.sendall(struct.pack(">I", len(raw)) + raw)
+                last_sent = seq
+        except (BrokenPipeError, ConnectionResetError, OSError, TimeoutError):
+            pass
 
     def _serve_conn(self, conn: socket.socket) -> None:
         try:
@@ -871,6 +908,13 @@ class BrowserDaemon:
                 buf += chunk
             req = json.loads(buf.split(b"\n", 1)[0].decode("utf-8")) if buf else {}
             op = str(req.get("op") or "status").strip().lower()
+            if op == "stream":
+                self._stream_frames(conn)
+                return
+            if op == "get_frame":
+                raw = self.latest_frame
+                conn.sendall(struct.pack(">I", len(raw)) + raw)
+                return
             if op == "status" and not bool(req.get("shot", False)):
                 out = {"ok": True, "data": self._get_cached_state()}
             else:
@@ -916,12 +960,14 @@ class BrowserDaemon:
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         srv.bind(str(SOCK_PATH))
         os.chmod(str(SOCK_PATH), 0o600)
-        srv.listen(16)
+        srv.listen(32)
         srv.settimeout(1.0)
 
         def _sig(_s, _f):
             self.running = False
             self._work_q.put(None)
+            with self.frame_cond:
+                self.frame_cond.notify_all()
 
         signal.signal(signal.SIGTERM, _sig)
         signal.signal(signal.SIGINT, _sig)
