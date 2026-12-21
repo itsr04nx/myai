@@ -3,17 +3,22 @@
 
 from __future__ import annotations
 
+import atexit
 import base64
 import datetime
 import email.policy
+import fcntl
 import html as html_lib
 import imaplib
 import json
 import mimetypes
 import os
 import posixpath
+import pty
 import re
+import select
 import shutil
+import signal
 import smtplib
 import socket
 import sqlite3
@@ -21,6 +26,7 @@ import ssl
 import struct
 import subprocess
 import sys
+import termios
 import threading
 import time
 import urllib.error
@@ -48,7 +54,35 @@ BROWSER_GATEWAY_URL = os.getenv("BROWSER_GATEWAY_URL", "http://172.30.0.4:8080")
 JOBS_URL = os.getenv("JOBS_URL", "http://127.0.0.1:17172")
 DB_EXPLORER_URL = os.getenv("DB_EXPLORER_URL", "http://127.0.0.1:17174")
 INCIDENTS_URL = os.getenv("INCIDENTS_URL", "http://127.0.0.1:17176")
+KUMA_URL = os.getenv("KUMA_URL", "http://172.30.0.6:3001")
+NETDATA_URL = os.getenv("NETDATA_URL", "http://172.30.0.8:19999")
 SKILLS_ROOTS = ["/home/ubuntu/.agents/skills", "/home/ubuntu/Public/GenAI/.agents/skills"]
+
+# Read-only firm repository allowlist (mirrors repo-explorer REPOS_REGISTRY)
+FIRM_REPOS: Dict[str, Dict[str, str]] = {
+    "a1-brain": {"name": "a1-brain (Firm Memory & Docs)", "category": "Docs & Memory", "node": "a1", "path": "/home/ubuntu/Memory"},
+    "browser-gateway": {"name": "browser-gateway", "category": "Gateway", "node": "a1", "path": "/home/ubuntu/Workspace/browser/gateway"},
+    "ai-gateway": {"name": "ai-gateway", "category": "AI", "node": "micro-1 mirror", "path": "/var/lib/firm-repo-mirrors/ai-gateway"},
+    "myai": {"name": "myai", "category": "App", "node": "a1", "path": "/home/ubuntu/Workspace/myai"},
+    "db-explorer": {"name": "db-explorer", "category": "Ops", "node": "a1", "path": "/home/ubuntu/Workspace/db-explorer"},
+    "incident-viewer": {"name": "incident-viewer", "category": "Ops", "node": "a1", "path": "/home/ubuntu/Workspace/incident-viewer"},
+    "jobs": {"name": "jobs", "category": "Ops", "node": "a1", "path": "/home/ubuntu/Workspace/jobs"},
+    "run-ui": {"name": "run-ui", "category": "UI", "node": "a1", "path": "/home/ubuntu/Workspace/run-ui"},
+    "authelia-sso-portal": {"name": "authelia-sso-portal", "category": "Auth", "node": "a1 mirror", "path": "/var/lib/firm-repo-mirrors/authelia-sso-portal"},
+    "agent-driver": {"name": "agent-driver", "category": "AI", "node": "a1", "path": "/home/ubuntu/Workspace/browser/agent-driver"},
+    "homelab-dns-utils": {"name": "homelab-dns-utils", "category": "Infra", "node": "a1 mirror", "path": "/var/lib/firm-repo-mirrors/homelab-dns-utils"},
+    "firm-config-history": {"name": "firm-config-history", "category": "Infra", "node": "a1", "path": "/var/lib/firm-config-history"},
+}
+_SECRET_FILE_RE = re.compile(
+    r"(?:^|/)(?:\.env(?:\.[^/]+)?|users\.yml|.*\.pem|.*\.key|.*\.p12|.*\.pfx|.*\.db|.*\.sqlite3?|id_(?:rsa|ed25519|ecdsa).*|secrets/.*|.*token.*|.*credential.*)$",
+    re.I,
+)
+_WS_SKIP_DIRS = {
+    ".cache", "node_modules", ".git", "__pycache__", ".npm", ".XDG", ".dbus", ".pki",
+    "Trash", ".mozilla", ".thunderbird", "Code Cache", "GPUCache", "Cache", "CachedData",
+    "Service Worker", "Crashpad", "_cacache", "blob_storage", "DawnCache", "IndexedDB",
+    ".local", ".codex", ".antigravity-ide", ".gemini", "proot-apps",
+}
 
 DB_LOCK = threading.Lock()
 GW_KEY_LOCK = threading.Lock()
@@ -62,6 +96,955 @@ CB_LOCK = threading.Lock()
 CB_FAILURES: Dict[str, int] = {}  # key: "user_id:session_id" -> consecutive failure count
 CB_THRESHOLD = 3
 CB_FALLBACK_MODEL = "firm/reasoning"
+
+# ─── Redis Cache (Pure-Stdlib RESP2) & Workspace Load Health Check ─────────
+REDIS_HOST = os.getenv("MYAI_REDIS_HOST", "172.18.0.5")
+REDIS_PORT = int(os.getenv("MYAI_REDIS_PORT", "6379"))
+AUTHELIA_COMPOSE_PATH = os.getenv("AUTHELIA_COMPOSE_PATH", "/home/ubuntu/Workspace/authelia/docker-compose.yml")
+
+
+def _load_redis_password() -> str:
+    env_pw = os.getenv("MYAI_REDIS_PASSWORD", "").strip()
+    if env_pw:
+        return env_pw
+    try:
+        txt = open(AUTHELIA_COMPOSE_PATH, "r", encoding="utf-8", errors="ignore").read()
+        m = re.search(r'"--requirepass"\s*,\s*"([^"]+)"', txt)
+        if m:
+            return m.group(1)
+    except Exception:
+        pass
+    return ""
+
+
+class _RedisCache:
+    """Zero-dependency RESP2 client with automatic in-memory fallback."""
+
+    def __init__(self, host: str, port: int) -> None:
+        self.host = host
+        self.port = port
+        self._mem: Dict[str, Tuple[float, str]] = {}
+        self._mem_lock = threading.Lock()
+
+    @staticmethod
+    def _encode_cmd(*args: Any) -> bytes:
+        parts = [f"*{len(args)}\r\n".encode("utf-8")]
+        for a in args:
+            b = str(a).encode("utf-8")
+            parts.append(f"${len(b)}\r\n".encode("utf-8") + b + b"\r\n")
+        return b"".join(parts)
+
+    @staticmethod
+    def _read_resp(sock_file) -> Any:
+        line = sock_file.readline()
+        if not line:
+            raise ConnectionError("EOF from Redis")
+        prefix = line[:1]
+        rest = line[1:].rstrip(b"\r\n")
+        if prefix == b"+":
+            return rest.decode("utf-8", "replace")
+        if prefix == b":":
+            return int(rest)
+        if prefix == b"-":
+            raise RuntimeError(rest.decode("utf-8", "replace"))
+        if prefix == b"$":
+            ln = int(rest)
+            if ln < 0:
+                return None
+            data = sock_file.read(ln)
+            sock_file.read(2)  # CRLF
+            return data.decode("utf-8", "replace")
+        raise RuntimeError(f"Unsupported RESP reply: {line[:16]!r}")
+
+    def _call(self, *args: Any) -> Any:
+        pw = _load_redis_password()
+        with socket.create_connection((self.host, self.port), timeout=1.5) as s:
+            s.settimeout(1.5)
+            f = s.makefile("rwb")
+            if pw:
+                f.write(self._encode_cmd("AUTH", pw))
+                f.flush()
+                self._read_resp(f)
+            f.write(self._encode_cmd(*args))
+            f.flush()
+            return self._read_resp(f)
+
+    def get_json(self, key: str) -> Tuple[Optional[Dict[str, Any]], str]:
+        try:
+            raw = self._call("GET", key)
+            if raw:
+                return json.loads(raw), "redis"
+            return None, "redis"
+        except Exception:
+            with self._mem_lock:
+                ent = self._mem.get(key)
+                if ent and ent[0] > time.time():
+                    return json.loads(ent[1]), "memory"
+            return None, "memory"
+
+    def set_json(self, key: str, value: Dict[str, Any], ttl_s: int) -> str:
+        blob = json.dumps(value, separators=(",", ":"), default=str)
+        try:
+            self._call("SETEX", key, max(1, int(ttl_s)), blob)
+            return "redis"
+        except Exception:
+            with self._mem_lock:
+                self._mem[key] = (time.time() + max(1, int(ttl_s)), blob)
+            return "memory"
+
+
+LOAD_CACHE = _RedisCache(REDIS_HOST, REDIS_PORT)
+
+
+def _parse_size_to_mib(val: str) -> float:
+    m = re.match(r"^\s*([0-9.]+)\s*([KMGTP]?i?B)\s*$", val or "", re.IGNORECASE)
+    if not m:
+        return 0.0
+    num = float(m.group(1))
+    unit = m.group(2).lower()
+    factors = {
+        "b": 1 / (1024 * 1024),
+        "kb": 1000 / (1024 * 1024),
+        "kib": 1 / 1024,
+        "mb": (1000 * 1000) / (1024 * 1024),
+        "mib": 1.0,
+        "gb": (1000 ** 3) / (1024 * 1024),
+        "gib": 1024.0,
+        "tb": (1000 ** 4) / (1024 * 1024),
+        "tib": 1024.0 * 1024.0,
+    }
+    return num * factors.get(unit, 1.0)
+
+
+def _get_load_baseline() -> Dict[str, Any]:
+    ck = "myai:load:baseline:v1"
+    cached, _ = LOAD_CACHE.get_json(ck)
+    if cached:
+        return cached
+    ncpu = max(1, os.cpu_count() or 1)
+    mem_total_gib = 8.0
+    try:
+        for line in open("/proc/meminfo", "r"):
+            if line.startswith("MemTotal:"):
+                kb = float(line.split()[1])
+                mem_total_gib = round(kb / (1024 * 1024), 2)
+                break
+    except Exception:
+        pass
+    base = {
+        "ncpu": ncpu,
+        "mem_total_gib": mem_total_gib,
+        "ts": int(time.time()),
+    }
+    LOAD_CACHE.set_json(ck, base, 3600)
+    return base
+
+
+def _get_host_pressure(force: bool = False) -> Dict[str, Any]:
+    ck = "myai:load:host:v1"
+    if not force:
+        cached, _ = LOAD_CACHE.get_json(ck)
+        if cached:
+            return cached
+    base = _get_load_baseline()
+    ncpu = max(1, int(base.get("ncpu") or 1))
+    load1 = 0.0
+    try:
+        load1 = float(open("/proc/loadavg", "r").read().split()[0])
+    except Exception:
+        pass
+    load_ratio = round(load1 / ncpu, 2)
+    mem_total = 0.0
+    mem_avail = 0.0
+    try:
+        for line in open("/proc/meminfo", "r"):
+            if line.startswith("MemTotal:"):
+                mem_total = float(line.split()[1])
+            elif line.startswith("MemAvailable:"):
+                mem_avail = float(line.split()[1])
+    except Exception:
+        pass
+    host_mem_pct = round(((mem_total - mem_avail) / mem_total) * 100.0, 1) if mem_total > 0 else 0.0
+    if load_ratio >= 2.2 or host_mem_pct >= 88.0:
+        headroom = "Constrained"
+    elif load_ratio >= 1.35 or host_mem_pct >= 72.0:
+        headroom = "Tight"
+    else:
+        headroom = "Plenty"
+    info = {
+        "load_ratio": load_ratio,
+        "host_mem_pct": host_mem_pct,
+        "headroom": headroom,
+        "ts": int(time.time()),
+    }
+    LOAD_CACHE.set_json(ck, info, 15)
+    return info
+
+
+def _get_workspace_top_apps(cname: str) -> List[Dict[str, Any]]:
+    """Aggregate top memory/CPU apps inside the user's OWN container (no args/URLs/secrets)."""
+    try:
+        p = subprocess.run(
+            ["docker", "exec", cname, "ps", "-eo", "comm,rss,pcpu", "--no-headers"],
+            capture_output=True, text=True, timeout=4,
+        )
+        if p.returncode != 0 or not p.stdout:
+            return []
+    except Exception:
+        return []
+    label_map = {
+        "firefox": "Firefox",
+        "firefox-bin": "Firefox",
+        "webextensions": "Firefox",
+        "isolated": "Firefox",
+        "rdd": "Firefox",
+        "utility": "Firefox",
+        "socket": "Firefox",
+        "opencode": "OpenCode",
+        "opencode-pty": "OpenCode",
+        "selkies": "Selkies desktop",
+        "selkies-desktop": "Selkies desktop",
+        "node": "Node.js",
+        "node-mainthread": "Node.js",
+        "chromium": "Chromium",
+        "chrome-headless": "Embedded browser",
+        "headless_shell": "Embedded browser",
+        "chrome": "Chromium",
+        "code": "VS Code",
+        "xfce4-terminal": "Terminal",
+        "xterm": "Terminal",
+        "glycin-svg": "Image viewer/thumbs",
+        "glycin-image-rs": "Image viewer/thumbs",
+    }
+    skip = {"ps", "sh", "bash", "s6-supervise", "s6-svscan", "sleep", "awk"}
+    mem: Dict[str, float] = {}
+    cpu: Dict[str, float] = {}
+    cnt: Dict[str, int] = {}
+    for line in p.stdout.splitlines():
+        parts = line.split()
+        if len(parts) != 3:
+            continue
+        comm = parts[0].strip().lower()
+        if comm in skip or comm.startswith("python"):
+            # Skip ephemeral diagnostic scripts
+            if comm in skip:
+                continue
+        try:
+            rss_mb = float(parts[1]) / 1024.0
+            pcpu = float(parts[2])
+        except ValueError:
+            continue
+        if rss_mb < 15 and pcpu < 5.0:
+            continue
+        lbl = label_map.get(comm, parts[0])
+        if lbl.startswith("Isolated") or "WebExtensions" in parts[0]:
+            lbl = "Firefox"
+        mem[lbl] = mem.get(lbl, 0.0) + rss_mb
+        cpu[lbl] = cpu.get(lbl, 0.0) + pcpu
+        cnt[lbl] = cnt.get(lbl, 0) + 1
+    ranked = sorted(mem.items(), key=lambda kv: kv[1] + cpu.get(kv[0], 0.0) * 8.0, reverse=True)
+    return [
+        {"name": k, "mem_mb": int(round(v)), "cpu_pct": round(cpu.get(k, 0.0), 1), "procs": cnt.get(k, 1)}
+        for k, v in ranked[:4]
+    ]
+
+
+def _fallback_recommendations(status: str, cpu_pct: float, ram_pct: float, app_weight: str, headroom: str, top_apps: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    actions: List[str] = []
+    apps = top_apps or []
+    if apps:
+        top = apps[0]
+        if top["mem_mb"] >= 400:
+            actions.append(f"Close or restart {top['name']} if idle (currently using ~{top['mem_mb']} MB RAM).")
+    if len(apps) > 1 and apps[1]["mem_mb"] >= 350:
+        actions.append(f"Trim extra sessions inside {apps[1]['name']} (~{apps[1]['mem_mb']} MB RAM).")
+    if cpu_pct >= 65:
+        actions.append("Stop active heavy builds or scripts to bring workspace CPU back down.")
+    if status in ("heavy", "moderate"):
+        actions.append("Lower remote display resolution or FPS if the screen feels choppy.")
+    if headroom in ("Constrained", "Tight") and len(actions) < 3:
+        actions.append("Prefer your native browser for web apps while shared compute queue is busy.")
+    if not actions:
+        actions = [
+            f"Workspace looks calm (CPU {cpu_pct:.0f}%, RAM {ram_pct:.0f}%); check local Wi-Fi latency if you feel stutter.",
+            "Lower remote display resolution temporarily when working over slower connections.",
+        ]
+    return {
+        "headline": "High workspace pressure" if status == "heavy" else ("Moderate pressure — easy wins below" if status == "moderate" else "Workspace looks healthy"),
+        "actions": actions[:4],
+        "source": "builtin",
+    }
+
+
+def _ai_diagnose_workspace_load(user_id: str, payload: Dict[str, Any], bypass_cache: bool = False) -> Dict[str, Any]:
+    st = str(payload.get("status") or "optimal")
+    m = payload.get("metrics") or {}
+    cpu_pct = float(m.get("cpu_load_pct") or 0)
+    ram_pct = float(m.get("ram_pct") or 0)
+    headroom = str(payload.get("headroom") or "Plenty")
+    app_weight = str(m.get("app_weight") or "light")
+    top_apps = m.get("top_apps") or []
+    top_key = top_apps[0]["name"].lower().replace(" ", "_") if top_apps else "none"
+    bucket = f"{top_key}:{int(cpu_pct // 10)}-{int(ram_pct // 10)}-{headroom.lower()}"
+    ck = f"myai:load:ai:{user_id}:{st}:{bucket}:v2"
+    if not bypass_cache:
+        cached, _ = LOAD_CACHE.get_json(ck)
+        if cached:
+            return cached
+
+    # Determine the real primary bottleneck so the model grounds its advice directly in live data
+    if cpu_pct >= 75:
+        bottleneck = "workspace_cpu_spike"
+    elif ram_pct >= 78:
+        bottleneck = "workspace_ram_high"
+    elif ram_pct >= 58 and top_apps:
+        bottleneck = f"elevated_app_memory ({top_apps[0]['name']} ~{top_apps[0]['mem_mb']}MB)"
+    elif headroom == "Constrained":
+        bottleneck = "shared_compute_busy"
+    elif headroom == "Tight":
+        bottleneck = "shared_cpu_queue_busy"
+    else:
+        bottleneck = "none_detected"
+
+    sys_prompt = (
+        "You are a concise, data-driven performance advisor for a remote browser-desktop user. "
+        "Base your headline and every bullet STRICTLY on the live JSON metrics and top_apps provided — "
+        "mention the actual app names and approximate MB/% numbers when relevant, and DO NOT give generic canned lists. "
+        "If workspace CPU is low and host headroom is Tight, explicitly note that their own apps are mostly fine and shared CPU is briefly busy. "
+        "Keep each action under 16 words and practical (e.g. closing/restarting a specific heavy app, adjusting stream quality, using native browser for webapps). "
+        "Never mention host hardware specs, IP addresses, container names, or other users. "
+        'Reply with STRICT JSON only: {"headline":"...","actions":["...","..."]}.'
+    )
+    user_ctx = json.dumps({
+        "status": st,
+        "primary_bottleneck": bottleneck,
+        "workspace_cpu_pct": round(cpu_pct, 1),
+        "workspace_ram_pct": round(ram_pct, 1),
+        "workspace_ram_used": m.get("ram_used_label"),
+        "network_activity": m.get("net_activity"),
+        "shared_headroom": headroom,
+        "top_apps": top_apps,
+    })
+    rec = None
+    try:
+        resp = gateway_request(
+            user_id,
+            "/v1/chat/completions",
+            {
+                "model": "firm/fast",
+                "temperature": 0.45,
+                "max_tokens": 700,
+                "messages": [
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": user_ctx},
+                ],
+            },
+            timeout=20,
+            max_attempts=1,
+        )
+        raw_txt = (((resp.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+        m_json = re.search(r"\{[\s\S]*\}", raw_txt)
+        if m_json:
+            obj = json.loads(m_json.group(0))
+            acts = [str(x).strip()[:160] for x in (obj.get("actions") or []) if str(x).strip()]
+            if acts:
+                rec = {
+                    "headline": str(obj.get("headline") or "Recommended actions").strip()[:90],
+                    "actions": acts[:4],
+                    "source": "firm/fast",
+                }
+    except Exception:
+        rec = None
+
+    if not rec:
+        rec = _fallback_recommendations(st, cpu_pct, ram_pct, app_weight, headroom, top_apps=top_apps)
+    LOAD_CACHE.set_json(ck, rec, 90)
+    return rec
+
+
+def compute_workspace_load(user_id: str, force_refresh: bool = False, force_diagnose: bool = False) -> Dict[str, Any]:
+    ttl_s = 15
+    ck = f"myai:load:ws:{user_id}:v2"
+    now = int(time.time())
+    data = None
+    backend = "redis"
+    cache_hit = False
+
+    if not force_refresh:
+        cached, backend = LOAD_CACHE.get_json(ck)
+        if cached:
+            data = cached
+            cache_hit = True
+
+    if data is None:
+        ws = workspace_status(user_id)
+        cname = ws["container"]
+        state = ws.get("state") or "unknown"
+        host = _get_host_pressure(force=force_refresh)
+        base = _get_load_baseline()
+        ncpu = max(1, int(base.get("ncpu") or 1))
+
+        if state != "running":
+            data = {
+                "status": "stopped",
+                "title": "Workspace is not running",
+                "summary": f"Current state: {state}. Start your workspace from MyApps to use it.",
+                "score": 0,
+                "workspace_state": state,
+                "headroom": host["headroom"],
+                "metrics": {
+                    "cpu_load_pct": 0,
+                    "cpu_label": "idle",
+                    "ram_pct": 0,
+                    "ram_used_label": "0 MB",
+                    "net_load_pct": 0,
+                    "net_label": "0 MB / 0 MB",
+                    "net_activity": "idle",
+                    "app_weight": "idle",
+                },
+                "ts": now,
+            }
+        else:
+            raw_line = ""
+            try:
+                p = subprocess.run(
+                    ["docker", "stats", "--no-stream", "--format", "{{.CPUPerc}}|{{.MemUsage}}|{{.MemPerc}}|{{.NetIO}}|{{.PIDs}}", cname],
+                    capture_output=True, text=True, timeout=6,
+                )
+                raw_line = (p.stdout or "").strip().splitlines()[0] if p.stdout else ""
+            except Exception:
+                raw_line = ""
+            parts = raw_line.split("|") if raw_line else []
+            cpu_raw = float((parts[0] if len(parts) > 0 else "0").replace("%", "").strip() or 0)
+            mem_usage_str = (parts[1] if len(parts) > 1 else "0MiB / 0MiB").strip()
+            ram_pct = float((parts[2] if len(parts) > 2 else "0").replace("%", "").strip() or 0)
+            net_io_str = (parts[3] if len(parts) > 3 else "0B / 0B").strip()
+            pids = int((parts[4] if len(parts) > 4 else "0").strip() or 0)
+
+            cpu_load_pct = round(min(100.0, cpu_raw / max(1.0, min(float(ncpu), 2.0))), 1)
+            cpu_label = "heavy" if cpu_load_pct >= 75 else ("active" if cpu_load_pct >= 40 else "light")
+
+            mem_parts = [x.strip() for x in mem_usage_str.split("/")]
+            ram_used_mib = _parse_size_to_mib(mem_parts[0]) if mem_parts else 0.0
+            ram_lim_mib = _parse_size_to_mib(mem_parts[1]) if len(mem_parts) > 1 else 0.0
+            ram_used_label = f"{ram_used_mib / 1024:.1f} GB" if ram_used_mib >= 1024 else f"{ram_used_mib:.0f} MB"
+            if ram_lim_mib >= 1024:
+                ram_used_label += f" / {ram_lim_mib / 1024:.0f} GB"
+
+            net_parts = [x.strip() for x in net_io_str.split("/")]
+            rx_mib = _parse_size_to_mib(net_parts[0]) if net_parts else 0.0
+            tx_mib = _parse_size_to_mib(net_parts[1]) if len(net_parts) > 1 else 0.0
+            tot_mib = rx_mib + tx_mib
+            net_label = f"↓ {rx_mib:.0f} MB · ↑ {tx_mib:.0f} MB" if tot_mib < 2048 else f"↓ {rx_mib/1024:.1f} GB · ↑ {tx_mib/1024:.1f} GB"
+            net_load_pct = round(min(96.0, max(6.0, (tot_mib / 2048.0) * 100.0)), 1)
+            net_activity = "high" if tot_mib >= 1500 else ("moderate" if tot_mib >= 400 else "low")
+
+            app_weight = "heavy" if pids >= 500 else ("moderate" if pids >= 220 else "light")
+            top_apps = _get_workspace_top_apps(cname)
+            host_pressure_pct = min(100.0, max(host["host_mem_pct"], min(92.0, host["load_ratio"] * 48.0)))
+            score = int(round(min(100.0, cpu_load_pct * 0.34 + ram_pct * 0.42 + host_pressure_pct * 0.24)))
+
+            if score >= 76 or ram_pct >= 86.0 or cpu_load_pct >= 85.0 or host["host_mem_pct"] >= 90.0:
+                status = "heavy"
+                title = "Heavy load detected"
+                summary = "Lag or screen freezes are likely right now. See tailored actions below."
+            elif score >= 48 or ram_pct >= 62.0 or host["headroom"] == "Tight":
+                status = "moderate"
+                title = "Moderate load"
+                summary = "Usable right now, though closing heavy idle apps can make it snappier."
+            else:
+                status = "optimal"
+                title = "Running smoothly"
+                summary = "Your workspace has plenty of resources for responsive browsing."
+
+            data = {
+                "status": status,
+                "title": title,
+                "summary": summary,
+                "score": score,
+                "workspace_state": state,
+                "headroom": host["headroom"],
+                "metrics": {
+                    "cpu_load_pct": cpu_load_pct,
+                    "cpu_label": cpu_label,
+                    "ram_pct": round(ram_pct, 1),
+                    "ram_used_label": ram_used_label,
+                    "net_load_pct": net_load_pct,
+                    "net_label": net_label,
+                    "net_activity": net_activity,
+                    "app_weight": app_weight,
+                    "top_apps": top_apps,
+                },
+                "ts": now,
+            }
+        backend = LOAD_CACHE.set_json(ck, data, ttl_s)
+
+    out = dict(data)
+    out["cache"] = {
+        "backend": backend,
+        "hit": cache_hit,
+        "age_s": max(0, now - int(data.get("ts") or now)),
+        "ttl_s": ttl_s,
+    }
+    if out.get("status") == "heavy" or force_diagnose:
+        out["recommendation"] = _ai_diagnose_workspace_load(user_id, out, bypass_cache=(force_refresh or force_diagnose))
+    return out
+
+
+# ─── Interactive Per-User PTY Terminal Sessions ─────────────────────────────
+_ANSI_STRIP_RE = re.compile(
+    r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"  # OSC sequences (window title, etc.)
+    r"|\x1b\[[0-9;?]*[ -/]*[A-LN-Za-ln-z@]"  # CSI non-SGR sequences (cursor, erase, mode)
+    r"|\x1b[()][A-Za-z0-9]"  # Charset switches
+    r"|\x1b[=>]"  # Keypad modes
+)
+_ANSI_SGR_RE = re.compile(r"\x1b\[[0-9;]*m")
+_PASSWORD_PROMPT_RE = re.compile(
+    r"(?:"
+    r"\[sudo\]\s*password[^:]{0,64}:|"
+    r"\b(?:sudo|ssh|current|new|old|retype|confirm|enter|login|unix|su|gpg|pem|pkcs12|keystore|db|database|mysql|postgres|redis|ftp|smb)?\s*(?:password|passphrase|passcode)\b[^:\n]{0,64}:|"
+    r"\b(?:verification\s+code|one[- ]time\s+(?:code|password)|2fa\s+code|otp|enter\s+pin|pin|api[_\s-]?key|access\s+token|auth\s+token|secret)\b[^:\n]{0,40}:"
+    r")\s*$",
+    re.IGNORECASE,
+)
+
+
+def _strip_ansi_plain(text: str) -> str:
+    s = _ANSI_STRIP_RE.sub("", text or "")
+    return _ANSI_SGR_RE.sub("", s)
+
+
+def _is_password_prompt_line(tail: str) -> bool:
+    if not tail:
+        return False
+    plain = _strip_ansi_plain(tail).replace("\r", "\n")
+    last_line = plain.split("\n")[-1].strip()
+    if not last_line or len(last_line) > 160:
+        return False
+    # Ignore shell prompts ending with $ or # or >
+    if last_line.endswith(("$", "#", ">")):
+        return False
+    return bool(_PASSWORD_PROMPT_RE.search(last_line))
+
+
+class TermSession:
+    def __init__(self, user_id: str, container: str, cwd: str = "/config", cols: int = 96, rows: int = 28) -> None:
+        self.user_id = user_id
+        self.container = container
+        self.cols = max(40, min(220, int(cols)))
+        self.rows = max(12, min(80, int(rows)))
+        self.lock = threading.Lock()
+        self.cond = threading.Condition(self.lock)
+        self.seq = 0
+        self.chunks: List[Tuple[int, str]] = []
+        self.buf_bytes = 0
+        self.tail_raw = ""
+        self.password_mode = False
+        self.running = False
+        self.exit_code: Optional[int] = None
+        self.last_used = time.time()
+        self.master_fd: Optional[int] = None
+        self.proc: Optional[subprocess.Popen] = None
+        self._reader_thr: Optional[threading.Thread] = None
+        self._start(cwd)
+
+    def _set_winsize(self, fd: int, cols: int, rows: int) -> None:
+        try:
+            fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+        except Exception:
+            pass
+
+    def _start(self, cwd: str) -> None:
+        rel = _safe_ws_relpath(cwd)
+        work_dir = "/config/" + rel if rel else "/config"
+        master_fd, slave_fd = pty.openpty()
+        self._set_winsize(slave_fd, self.cols, self.rows)
+        env = dict(os.environ)
+        env["TERM"] = "xterm-256color"
+        proc = subprocess.Popen(
+            [
+                "docker", "exec", "-it", "-u", "1000",
+                "-e", "TERM=xterm-256color",
+                "-e", "COLORTERM=truecolor",
+                "-w", work_dir,
+                self.container, "bash", "-l",
+            ],
+            stdin=slave_fd,
+            stdout=slave_fd,
+            stderr=slave_fd,
+            close_fds=True,
+            preexec_fn=os.setsid,
+            env=env,
+        )
+        os.close(slave_fd)
+        self.master_fd = master_fd
+        self.proc = proc
+        self.running = True
+        self.exit_code = None
+        self._reader_thr = threading.Thread(target=self._read_loop, daemon=True)
+        self._reader_thr.start()
+
+    def _append_chunk(self, text: str) -> None:
+        if not text:
+            return
+        with self.cond:
+            self.seq += 1
+            self.chunks.append((self.seq, text))
+            self.buf_bytes += len(text)
+            while self.buf_bytes > 160 * 1024 and len(self.chunks) > 1:
+                _, old = self.chunks.pop(0)
+                self.buf_bytes -= len(old)
+            combined = (self.tail_raw + text)[-400:]
+            self.tail_raw = combined
+            self.password_mode = _is_password_prompt_line(combined)
+            self.cond.notify_all()
+
+    def _read_loop(self) -> None:
+        fd = self.master_fd
+        try:
+            while fd is not None:
+                try:
+                    r, _, _ = select.select([fd], [], [], 0.5)
+                except (ValueError, OSError):
+                    break
+                if r:
+                    try:
+                        data = os.read(fd, 8192)
+                    except OSError:
+                        break
+                    if not data:
+                        break
+                    self._append_chunk(data.decode("utf-8", errors="replace"))
+                elif self.proc is not None and self.proc.poll() is not None:
+                    break
+        finally:
+            rc = None
+            if self.proc is not None:
+                try:
+                    rc = self.proc.poll()
+                    if rc is None:
+                        rc = self.proc.wait(timeout=1.5)
+                except Exception:
+                    rc = None
+            with self.cond:
+                self.running = False
+                self.exit_code = rc
+                self.password_mode = False
+                if self.master_fd is not None:
+                    try:
+                        os.close(self.master_fd)
+                    except OSError:
+                        pass
+                    self.master_fd = None
+                self.cond.notify_all()
+
+    def write(self, data: str, secret: bool = False) -> None:
+        self.last_used = time.time()
+        with self.cond:
+            fd = self.master_fd
+            if fd is None or not self.running:
+                raise RuntimeError("Terminal session is not running")
+            raw = data.encode("utf-8", errors="replace")
+            view = memoryview(raw)
+            written = 0
+            while written < len(raw):
+                n = os.write(fd, view[written:])
+                if n <= 0:
+                    break
+                written += n
+            # Once user submits a line to a password prompt, exit password mode immediately
+            if secret or ("\n" in data) or ("\r" in data):
+                if self.password_mode:
+                    self.password_mode = False
+                    self.tail_raw = ""
+            self.cond.notify_all()
+
+    def resize(self, cols: int, rows: int) -> None:
+        self.last_used = time.time()
+        c = max(40, min(220, int(cols or self.cols)))
+        r = max(12, min(80, int(rows or self.rows)))
+        with self.lock:
+            self.cols, self.rows = c, r
+            if self.master_fd is not None:
+                self._set_winsize(self.master_fd, c, r)
+
+    def poll(self, since: int = 0, wait_sec: float = 1.2) -> Dict[str, Any]:
+        self.last_used = time.time()
+        deadline = time.time() + max(0.0, min(2.0, wait_sec))
+        with self.cond:
+            while self.running and self.seq <= since and time.time() < deadline:
+                rem = deadline - time.time()
+                if rem <= 0:
+                    break
+                self.cond.wait(timeout=rem)
+            out_chunks = [txt for sq, txt in self.chunks if sq > since]
+            return {
+                "running": self.running,
+                "container": self.container,
+                "seq": self.seq,
+                "output": "".join(out_chunks),
+                "reset": (since > 0 and self.chunks and since < self.chunks[0][0] - 1),
+                "password_mode": bool(self.password_mode),
+                "exit_code": self.exit_code,
+                "cols": self.cols,
+                "rows": self.rows,
+            }
+
+    def close(self) -> None:
+        with self.cond:
+            self.running = False
+            proc = self.proc
+            fd = self.master_fd
+            self.master_fd = None
+            self.cond.notify_all()
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if proc is not None and proc.poll() is None:
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+            except Exception:
+                pass
+            try:
+                proc.wait(timeout=1.5)
+            except Exception:
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                except Exception:
+                    pass
+
+
+TERM_SESSIONS_LOCK = threading.Lock()
+TERM_SESSIONS: Dict[str, TermSession] = {}
+
+
+def _cleanup_all_term_sessions() -> None:
+    with TERM_SESSIONS_LOCK:
+        sessions = list(TERM_SESSIONS.values())
+        TERM_SESSIONS.clear()
+    for s in sessions:
+        try:
+            s.close()
+        except Exception:
+            pass
+
+
+atexit.register(_cleanup_all_term_sessions)
+
+
+def get_or_start_term_session(user_id: str, cwd: str = "/config", restart: bool = False, cols: int = 96, rows: int = 28) -> TermSession:
+    st = workspace_status(user_id)
+    cname = st["container"]
+    if st["state"] == "paused":
+        subprocess.run(["docker", "unpause", cname], check=False, timeout=8)
+        st = workspace_status(user_id)
+    if st["state"] != "running":
+        raise RuntimeError(f"Workspace container '{cname}' is {st['state']}. Start it from MyApps / SSO Portal first.")
+    with TERM_SESSIONS_LOCK:
+        # Clean up idle sessions > 2h for other users
+        now = time.time()
+        for uid_k in list(TERM_SESSIONS.keys()):
+            if uid_k != user_id and (now - TERM_SESSIONS[uid_k].last_used) > 7200:
+                try:
+                    TERM_SESSIONS.pop(uid_k).close()
+                except Exception:
+                    pass
+        cur = TERM_SESSIONS.get(user_id)
+        if cur is not None and not restart and cur.running and cur.container == cname:
+            cur.last_used = now
+            return cur
+        if cur is not None:
+            try:
+                cur.close()
+            except Exception:
+                pass
+        sess = TermSession(user_id, cname, cwd=cwd, cols=cols, rows=rows)
+        TERM_SESSIONS[user_id] = sess
+        return sess
+
+
+BROWSER_PAUSE_LOCK = threading.Lock()
+BROWSER_DAEMON_LOCK = threading.Lock()
+BROWSER_PAUSED: Dict[str, bool] = {}  # user_id -> True when user has taken manual control
+BROWSER_DRIVING: Dict[str, float] = {}  # user_id -> timestamp of last active agent browser action
+BROWSER_DAEMON_SCRIPT = os.path.join(BASE_DIR, "browser_daemon.py")
+BROWSER_CONTROL_OPS = {"goto", "click", "click_xy", "fill", "type", "insert_text", "press", "scroll", "back", "forward", "reload", "tabs", "eval"}
+
+
+def is_browser_paused(user_id: str) -> bool:
+    with BROWSER_PAUSE_LOCK:
+        return bool(BROWSER_PAUSED.get(user_id, False))
+
+
+def set_browser_paused(user_id: str, paused: bool) -> bool:
+    with BROWSER_PAUSE_LOCK:
+        BROWSER_PAUSED[user_id] = bool(paused)
+        return BROWSER_PAUSED[user_id]
+
+
+def is_browser_agent_active(user_id: str) -> bool:
+    with BROWSER_PAUSE_LOCK:
+        ts = BROWSER_DRIVING.get(user_id, 0.0)
+    return (time.time() - ts) < 6.0
+
+
+def _stop_old_browser_daemon(cname: str, pid_host: str, sock_host: str) -> None:
+    old_pid = ""
+    if os.path.isfile(pid_host):
+        try:
+            old_pid = open(pid_host, "r").read().strip()
+        except Exception:
+            old_pid = ""
+    if old_pid.isdigit():
+        try:
+            subprocess.run(["docker", "exec", cname, "kill", "-TERM", old_pid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
+        except Exception:
+            pass
+        for _ in range(15):
+            chk = subprocess.run(["docker", "exec", cname, "kill", "-0", old_pid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if chk.returncode != 0:
+                break
+            time.sleep(0.15)
+        try:
+            subprocess.run(["docker", "exec", cname, "kill", "-KILL", old_pid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+        except Exception:
+            pass
+    try:
+        subprocess.run(
+            ["docker", "exec", cname, "pkill", "-f", "/config/agent-driver/myai_browser_daemon.py"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4,
+        )
+    except Exception:
+        pass
+    for p in (sock_host, pid_host):
+        if os.path.exists(p):
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+
+
+def _ensure_browser_daemon(user_id: str) -> str:
+    """Ensure exactly one per-user Playwright daemon is running inside ff-<user>."""
+    st = workspace_status(user_id)
+    cname = st["container"]
+    if st["state"] != "running":
+        raise RuntimeError(f"Workspace container '{cname}' is not running (state: {st['state']})")
+    vol_base = f"/var/lib/docker/volumes/{cname}-config/_data"
+    sock_host = os.path.join(vol_base, ".XDG", "myai-browser.sock")
+    pid_host = os.path.join(vol_base, ".XDG", "myai-browser.pid")
+    daemon_dir = os.path.join(vol_base, "agent-driver")
+    daemon_host = os.path.join(daemon_dir, "myai_browser_daemon.py")
+    with BROWSER_DAEMON_LOCK:
+        if os.path.isdir(daemon_dir) and os.path.isfile(BROWSER_DAEMON_SCRIPT):
+            try:
+                src_b = open(BROWSER_DAEMON_SCRIPT, "rb").read()
+                cur_b = open(daemon_host, "rb").read() if os.path.isfile(daemon_host) else b""
+                if src_b != cur_b:
+                    _stop_old_browser_daemon(cname, pid_host, sock_host)
+                    with open(daemon_host, "wb") as out_f:
+                        out_f.write(src_b)
+                    os.chmod(daemon_host, 0o755)
+            except Exception:
+                pass
+        if os.path.exists(sock_host):
+            try:
+                s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                s.settimeout(2.0)
+                s.connect(sock_host)
+                s.close()
+                return sock_host
+            except (ConnectionRefusedError, FileNotFoundError):
+                try:
+                    os.unlink(sock_host)
+                except OSError:
+                    pass
+            except Exception:
+                # Socket may be momentarily busy; do NOT unlink and spawn a duplicate daemon
+                return sock_host
+        subprocess.run(
+            [
+                "docker", "exec", "-d", "-u", "1000",
+                "-e", "HOME=/config",
+                "-e", "XDG_RUNTIME_DIR=/config/.XDG",
+                "-e", "PYTHONPATH=/config/agent-driver/pylibs",
+                "-e", "PLAYWRIGHT_BROWSERS_PATH=/config/agent-driver/browsers",
+                cname, "python3", "/config/agent-driver/myai_browser_daemon.py",
+            ],
+            check=True,
+            timeout=10,
+        )
+        for _ in range(35):
+            if os.path.exists(sock_host):
+                try:
+                    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    s.settimeout(1.0)
+                    s.connect(sock_host)
+                    s.close()
+                    return sock_host
+                except Exception:
+                    pass
+            time.sleep(0.2)
+    raise RuntimeError(f"Browser daemon did not start inside '{cname}'. Ensure Playwright runtime exists in /config/agent-driver.")
+
+
+def browser_rpc(user_id: str, op: str, params: Optional[Dict[str, Any]] = None, from_agent: bool = False, timeout: float = 45.0) -> Dict[str, Any]:
+    """Call the user's private Playwright daemon socket; enforces manual pause when from_agent=True."""
+    op_l = str(op or "status").lower()
+    if from_agent and op_l in BROWSER_CONTROL_OPS:
+        with BROWSER_PAUSE_LOCK:
+            BROWSER_DRIVING[user_id] = time.time()
+        if is_browser_paused(user_id):
+            deadline = time.time() + 90.0
+            while is_browser_paused(user_id) and time.time() < deadline:
+                time.sleep(0.5)
+            if is_browser_paused(user_id):
+                return {
+                    "paused": True,
+                    "running": True,
+                    "message": "The user paused the agent and currently has manual control of the browser. Wait until they click 'Resume agent' before continuing.",
+                }
+        with BROWSER_PAUSE_LOCK:
+            BROWSER_DRIVING[user_id] = time.time()
+
+    sock_host = _ensure_browser_daemon(user_id)
+    payload = {"op": op_l, **(params or {})}
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(8.0 if op_l == "status" else timeout)
+    try:
+        s.connect(sock_host)
+        s.sendall((json.dumps(payload) + "\n").encode("utf-8"))
+        buf = b""
+        while b"\n" not in buf and len(buf) < 4 * 1024 * 1024:
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+    finally:
+        try:
+            s.close()
+        except Exception:
+            pass
+    if not buf:
+        raise RuntimeError("Empty response from browser daemon")
+    resp = json.loads(buf.split(b"\n", 1)[0].decode("utf-8"))
+    if not resp.get("ok"):
+        raise RuntimeError(resp.get("error") or "Browser action failed")
+    data = resp.get("data") or {}
+    data["paused"] = is_browser_paused(user_id)
+    data["agent_driving"] = is_browser_agent_active(user_id)
+    return data
+
+
+def browser_frame_bytes(user_id: str) -> bytes:
+    st = workspace_status(user_id)
+    shot = f"/var/lib/docker/volumes/{st['container']}-config/_data/agent-driver/screenshots/myai-live.jpg"
+    if not os.path.isfile(shot):
+        return b""
+    with open(shot, "rb") as fh:
+        return fh.read()
 
 
 def _prune_old_runs() -> None:
@@ -80,6 +1063,7 @@ def start_background_run(
     ctx: str = "",
     edit_mid: str = "",
     force_web_search: bool = False,
+    attachments: Optional[List[Any]] = None,
 ) -> Dict[str, Any]:
     _prune_old_runs()
     run_id = "run-" + uuid.uuid4().hex[:12]
@@ -113,7 +1097,7 @@ def start_background_run(
 
         try:
             eff_ctx = (ctx + " | " if ctx else "") + ("USER_ENABLED_WEB_SEARCH: Use web_search and web_fetch tools (internal DeepSeek Search API) before answering." if force_web_search else "")
-            out = run_copilot_turn(user, sid, msg_text, eff_model, context_hint=eff_ctx.strip(), emit=push_ev, edit_message_id=edit_mid)
+            out = run_copilot_turn(user, sid, msg_text, eff_model, context_hint=eff_ctx.strip(), emit=push_ev, edit_message_id=edit_mid, attachments=attachments)
             
             # On success, reset failure count
             with CB_LOCK:
@@ -197,6 +1181,7 @@ def init_db() -> None:
             tool_trace_json TEXT DEFAULT '[]',
             draft_ids_json TEXT DEFAULT '[]',
             artifacts_json TEXT DEFAULT '[]',
+            attachments_json TEXT NOT NULL DEFAULT '[]',
             latency_ms REAL DEFAULT 0,
             tokens_in INTEGER DEFAULT 0,
             tokens_out INTEGER DEFAULT 0,
@@ -281,6 +1266,8 @@ def init_db() -> None:
     cols = [r[1] for r in conn.execute("PRAGMA table_info(messages)").fetchall()]
     if "status" not in cols:
         conn.execute("ALTER TABLE messages ADD COLUMN status TEXT NOT NULL DEFAULT 'done'")
+    if "attachments_json" not in cols:
+        conn.execute("ALTER TABLE messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'")
     # Any assistant row left 'running' from a prior server process was interrupted on restart
     conn.execute(
         "UPDATE messages SET status='interrupted', content=CASE WHEN trim(content)='' THEN 'Generation interrupted by service restart. Click Regenerate to retry.' ELSE content END WHERE role='assistant' AND status='running'"
@@ -289,6 +1276,8 @@ def init_db() -> None:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(email_drafts)").fetchall()}
         if "bcc_addrs" not in cols:
             conn.execute("ALTER TABLE email_drafts ADD COLUMN bcc_addrs TEXT DEFAULT ''")
+        if "attachments_json" not in cols:
+            conn.execute("ALTER TABLE email_drafts ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'")
     except Exception:
         pass
     conn.commit()
@@ -415,10 +1404,13 @@ def get_lldap_user_profile(user_id: str, hdr_groups: List[str], hdr_name: str = 
         "workspace": True,
         "web_search": True,
         "docs": True,
+        "directory": True,
         "paperclip": is_admin or bool(gset & {"paperclip", "ai", "ai-dev-core", "apps-all", "agents", "service-accounts"}),
         "jobs": is_admin or "jobs" in gset,
         "dba": is_admin or bool(gset & {"dba", "db", "apps-all"}),
         "incidents": is_admin or bool(gset & {"incidents", "internal", "apps-all", "agents", "service-accounts"}),
+        "monitoring": is_admin or bool(gset & {"internal", "jobs", "apps-all", "agents", "service-accounts", "ai-dev-core"}),
+        "repos": is_admin or bool(gset & {"ai-dev-core", "apps-all", "app-repo"}),
         "audit": is_admin,
     }
     return prof
@@ -506,7 +1498,7 @@ def resolve_gateway_key(user_id: str) -> str:
         return GW_KEY_CACHE["shared"]
 
 
-def gateway_request(user_id: str, path: str, payload: Optional[dict] = None, timeout: int = 30) -> Dict[str, Any]:
+def gateway_request(user_id: str, path: str, payload: Optional[dict] = None, timeout: int = 30, max_attempts: int = 3) -> Dict[str, Any]:
     tok = resolve_gateway_key(user_id)
     if not tok:
         raise RuntimeError("No enabled AI Gateway key available")
@@ -523,8 +1515,8 @@ def gateway_request(user_id: str, path: str, payload: Optional[dict] = None, tim
         method="POST" if data is not None else "GET",
     )
 
-    # 3-attempt exponential back-off: 0.5s, 1.5s, 3s (total ~5s max wait)
-    max_attempts = 3
+    # Retry with exponential back-off: 0.5s, 1.5s (total wait stays bounded).
+    max_attempts = max(1, int(max_attempts or 1))
     base_delay = 0.5
     last_exc: Optional[Exception] = None
 
@@ -679,7 +1671,193 @@ def _classify_ws_file(fname: str) -> Tuple[str, str]:
     return "text", "text/plain; charset=utf-8"
 
 
-def workspace_read_file(user_id: str, path: str) -> Dict[str, Any]:
+def workspace_search_files(user_id: str, query: str = "", ext: str = "", limit: int = 25, include_dirs: bool = True) -> Dict[str, Any]:
+    from collections import deque
+    st = workspace_status(user_id)
+    vol_base = f"/var/lib/docker/volumes/{st['container']}-config/_data"
+    qlow = (query or "").strip().lower()
+    want_hidden = qlow.startswith(".")
+    ext_f = (ext or "").strip().lower().lstrip(".")
+    lim = max(1, min(50, int(limit or 25)))
+    if not os.path.isdir(vol_base):
+        return {"query": query, "container": st["container"], "count": 0, "results": [], "note": "Workspace volume not mounted on host"}
+    real_base = os.path.realpath(vol_base)
+    deadline = time.time() + 2.0
+    scanned = 0
+    max_scan = 20000
+    candidates: List[Tuple[int, int, str, Dict[str, Any]]] = []
+    # Breadth-first walk: non-hidden user directories scanned before hidden/dot directories
+    queue = deque([("", vol_base)])
+    while queue and scanned < max_scan and time.time() <= deadline:
+        rel_dir, cur_dir = queue.popleft()
+        try:
+            with os.scandir(cur_dir) as it:
+                entries = list(it)
+        except Exception:
+            continue
+        sub_visible: List[Tuple[str, str]] = []
+        sub_hidden: List[Tuple[str, str]] = []
+        for ent in entries:
+            scanned += 1
+            if scanned > max_scan or time.time() > deadline:
+                break
+            name = ent.name
+            if name in _WS_SKIP_DIRS and not (want_hidden and qlow in name.lower()):
+                continue
+            try:
+                is_dir = ent.is_dir(follow_symlinks=False)
+            except Exception:
+                continue
+            rel_p = posixpath.join(rel_dir, name) if rel_dir else name
+            nl = name.lower()
+            pl = rel_p.lower()
+            if is_dir:
+                if name.startswith(".") or name.startswith("._"):
+                    if want_hidden or rel_dir == "":
+                        sub_hidden.append((rel_p, ent.path))
+                else:
+                    sub_visible.append((rel_p, ent.path))
+                if not include_dirs or ext_f:
+                    continue
+                if qlow:
+                    if nl == qlow:
+                        rank = 0
+                    elif nl.startswith(qlow):
+                        rank = 2
+                    elif qlow in nl:
+                        rank = 4
+                    elif qlow in pl:
+                        rank = 6
+                    else:
+                        continue
+                else:
+                    if rel_dir != "" or name.startswith("."):
+                        continue
+                    rank = 1
+                candidates.append((rank, len(rel_p), pl, {
+                    "name": name,
+                    "path": "/config/" + rel_p,
+                    "rel": rel_p,
+                    "is_dir": True,
+                    "size": 0,
+                    "kind": "dir",
+                }))
+            else:
+                if ext_f and os.path.splitext(name)[1].lower().lstrip(".") != ext_f:
+                    continue
+                if qlow:
+                    if nl == qlow:
+                        rank = 0
+                    elif nl.startswith(qlow):
+                        rank = 1
+                    elif qlow in nl:
+                        rank = 3
+                    elif qlow in pl:
+                        rank = 5
+                    else:
+                        continue
+                else:
+                    if name.startswith(".") or rel_dir.count("/") > 1:
+                        continue
+                    rank = 2
+                try:
+                    full_real = os.path.realpath(ent.path)
+                    if not full_real.startswith(real_base):
+                        continue
+                    sz = int(ent.stat(follow_symlinks=False).st_size)
+                except Exception:
+                    sz = 0
+                kind, mime = _classify_ws_file(name)
+                candidates.append((rank, len(rel_p), pl, {
+                    "name": name,
+                    "path": "/config/" + rel_p,
+                    "rel": rel_p,
+                    "is_dir": False,
+                    "size": sz,
+                    "kind": kind,
+                    "mime": mime,
+                }))
+        sub_visible.sort(key=lambda x: x[0].lower())
+        sub_hidden.sort(key=lambda x: x[0].lower())
+        # True BFS: scan all visible directories at current depth before going deeper
+        for pair in sub_visible:
+            queue.append(pair)
+        for pair in sub_hidden:
+            queue.append(pair)
+    candidates.sort(key=lambda t: (t[0], t[1], t[2]))
+    results = [c[3] for c in candidates[:lim]]
+    return {
+        "query": query,
+        "ext": ext_f,
+        "container": st["container"],
+        "scanned": scanned,
+        "truncated": scanned >= max_scan or time.time() > deadline or len(candidates) > lim,
+        "count": len(candidates),
+        "results": results,
+    }
+
+
+def workspace_grep(user_id: str, pattern: str, path: str = "/config", max_matches: int = 30, case_sensitive: bool = False) -> Dict[str, Any]:
+    pat = (pattern or "").strip()
+    if not pat:
+        raise RuntimeError("pattern is required")
+    sub = _safe_ws_relpath(path)
+    st = workspace_status(user_id)
+    vol_base = f"/var/lib/docker/volumes/{st['container']}-config/_data"
+    target = os.path.join(vol_base, sub) if sub else vol_base
+    real_base = os.path.realpath(vol_base)
+    if not os.path.realpath(target).startswith(real_base):
+        raise RuntimeError("Invalid workspace path")
+    flags = 0 if case_sensitive else re.I
+    try:
+        rx = re.compile(pat, flags)
+    except re.error:
+        rx = re.compile(re.escape(pat), flags)
+    lim = max(1, min(60, int(max_matches or 30)))
+    matches: List[Dict[str, Any]] = []
+    files_scanned = 0
+    deadline = time.time() + 2.5
+    skip_exts = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".mp3", ".mp4", ".wav", ".zip", ".gz", ".tar", ".sqlite", ".db", ".woff", ".woff2", ".bin", ".so"}
+    def _scan_file(fpath: str) -> None:
+        nonlocal files_scanned
+        ext = os.path.splitext(fpath)[1].lower()
+        if ext in skip_exts:
+            return
+        try:
+            if os.path.getsize(fpath) > 512 * 1024:
+                return
+            files_scanned += 1
+            rel_p = os.path.relpath(fpath, vol_base).replace("\\", "/")
+            with open(fpath, "r", encoding="utf-8", errors="ignore") as fh:
+                for ln, line in enumerate(fh, 1):
+                    if rx.search(line):
+                        matches.append({"path": "/config/" + rel_p, "line": ln, "text": _clip_text(line.strip(), 220)})
+                        if len(matches) >= lim:
+                            return
+        except Exception:
+            return
+    if os.path.isfile(target):
+        _scan_file(target)
+    elif os.path.isdir(target):
+        for root, dirs, files in os.walk(target):
+            dirs[:] = sorted(d for d in dirs if d not in _WS_SKIP_DIRS)
+            for fn in sorted(files):
+                if len(matches) >= lim or files_scanned > 800 or time.time() > deadline:
+                    break
+                _scan_file(os.path.join(root, fn))
+            if len(matches) >= lim or files_scanned > 800 or time.time() > deadline:
+                break
+    return {
+        "pattern": pat,
+        "path": "/config/" + sub if sub else "/config",
+        "files_scanned": files_scanned,
+        "count": len(matches),
+        "truncated": len(matches) >= lim or files_scanned > 800 or time.time() > deadline,
+        "matches": matches,
+    }
+
+
+def workspace_read_file(user_id: str, path: str, start_line: int = 0, end_line: int = 0, max_chars: int = 8000) -> Dict[str, Any]:
     sub = _safe_ws_relpath(path)
     if not sub:
         raise RuntimeError("File path required")
@@ -695,11 +1873,32 @@ def workspace_read_file(user_id: str, path: str) -> Dict[str, Any]:
         if sz > 1024 * 1024:
             raise RuntimeError("Text file > 1 MiB")
         txt = open(vol_file, "r", encoding="utf-8", errors="replace").read()
-        return {"path": full_p, "kind": kind, "mime": mime, "size": sz, "content": txt, "raw_url": raw_url}
-    res = workspace_exec(user_id, f"cat /config/{shlex_quote(sub)}")
-    if res["exit_code"] != 0:
-        raise RuntimeError(res["output"])
-    return {"path": full_p, "kind": kind, "mime": mime, "size": len(res["output"]), "content": res["output"], "raw_url": raw_url}
+    else:
+        res = workspace_exec(user_id, f"cat /config/{shlex_quote(sub)}")
+        if res["exit_code"] != 0:
+            raise RuntimeError(res["output"])
+        txt = res["output"]
+        sz = len(txt)
+    if start_line or end_line:
+        all_lines = txt.splitlines()
+        total_lines = len(all_lines)
+        sl = max(1, int(start_line or 1))
+        el = min(total_lines, int(end_line or (sl + 199)))
+        sliced = "\n".join(all_lines[sl - 1:el])
+        mc = max(200, min(20000, int(max_chars or 8000)))
+        return {
+            "path": full_p,
+            "kind": kind,
+            "mime": mime,
+            "size": sz,
+            "total_lines": total_lines,
+            "start_line": sl,
+            "end_line": el,
+            "truncated": len(sliced) > mc or el < total_lines,
+            "content": sliced[:mc],
+            "raw_url": raw_url,
+        }
+    return {"path": full_p, "kind": kind, "mime": mime, "size": sz, "content": txt, "raw_url": raw_url}
 
 
 def workspace_read_raw(user_id: str, path: str) -> Tuple[bytes, str, str]:
@@ -761,7 +1960,27 @@ def workspace_write_file(user_id: str, path: str, content: str) -> Dict[str, Any
 # --------------------------------------------------------------------------- #
 # User Mail (Own Dovecot IMAP + Draft-First Confirmed SMTP)
 # --------------------------------------------------------------------------- #
-def mail_list_messages(user_email: str, folder: str = "INBOX", unread_only: bool = False, query: str = "", limit: int = 15) -> Dict[str, Any]:
+def mail_list_folders(user_email: str) -> Dict[str, Any]:
+    cfg = fml.load_config()
+    imap = fml.imap_connect(cfg, user_email)
+    try:
+        typ, data = imap.list()
+        folders = []
+        if typ == "OK" and data:
+            for raw in data:
+                line = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw)
+                m = re.search(r'"([^"]+)"\s*$', line)
+                fname = m.group(1) if m else line.split()[-1]
+                folders.append(fname)
+        return {"mailbox": user_email, "folders": folders[:40]}
+    finally:
+        try:
+            imap.logout()
+        except Exception:
+            pass
+
+
+def mail_list_messages(user_email: str, folder: str = "INBOX", unread_only: bool = False, query: str = "", sender: str = "", since_days: int = 0, limit: int = 15) -> Dict[str, Any]:
     cfg = fml.load_config()
     imap = fml.imap_connect(cfg, user_email)
     try:
@@ -771,13 +1990,23 @@ def mail_list_messages(user_email: str, folder: str = "INBOX", unread_only: bool
             raise RuntimeError(f"Cannot open mailbox folder '{sel}'")
         _, unseen_data = imap.search(None, "UNSEEN")
         unread_total = len((unseen_data[0] or b"").split()) if unseen_data and unseen_data[0] else 0
-        crit = "UNSEEN" if unread_only else "ALL"
-        _, msg_data = imap.search(None, crit)
+        crits = []
+        if unread_only:
+            crits.append("UNSEEN")
+        if since_days and int(since_days) > 0:
+            since_dt = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=min(365, int(since_days)))).strftime("%d-%b-%Y")
+            crits.extend(["SINCE", since_dt])
+        if sender and sender.strip():
+            s_clean = re.sub(r'["\r\n]', "", sender.strip())[:80]
+            crits.extend(["FROM", f'"{s_clean}"'])
+        if not crits:
+            crits = ["ALL"]
+        _, msg_data = imap.search(None, *crits)
         uids = (msg_data[0] or b"").split()
         total_in_folder = len(uids)
         lim = max(1, min(30, int(limit or 15)))
-        recent = list(reversed(uids[-max(lim * 2, 30):]))
         qlow = (query or "").strip().lower()
+        recent = list(reversed(uids[-max(lim * (4 if qlow else 2), 40):]))
         items = []
         for num in recent:
             if len(items) >= lim:
@@ -807,7 +2036,7 @@ def mail_list_messages(user_email: str, folder: str = "INBOX", unread_only: bool
             "mailbox": user_email,
             "folder": sel,
             "unread_count": unread_total,
-            "total_in_folder": total_in_folder,
+            "matched_in_folder": total_in_folder,
             "messages": items,
         }
     finally:
@@ -817,7 +2046,7 @@ def mail_list_messages(user_email: str, folder: str = "INBOX", unread_only: bool
             pass
 
 
-def mail_read_message(user_email: str, seq: str, folder: str = "INBOX") -> Dict[str, Any]:
+def mail_read_message(user_email: str, seq: str, folder: str = "INBOX", max_chars: int = 4000) -> Dict[str, Any]:
     cfg = fml.load_config()
     imap = fml.imap_connect(cfg, user_email)
     try:
@@ -826,7 +2055,8 @@ def mail_read_message(user_email: str, seq: str, folder: str = "INBOX") -> Dict[
         if not fetch_data or not isinstance(fetch_data[0], tuple):
             raise RuntimeError(f"Message {seq} not found")
         parsed = fml.parse_email_message(fetch_data[0][1], save_dir=None)
-        body = (parsed.get("body") or "")[:8000]
+        full_body = parsed.get("body") or ""
+        mc = max(200, min(12000, int(max_chars or 4000)))
         return {
             "seq": seq,
             "from": parsed.get("from_raw"),
@@ -836,8 +2066,71 @@ def mail_read_message(user_email: str, seq: str, folder: str = "INBOX") -> Dict[
             "date": parsed.get("date"),
             "message_id": parsed.get("message_id"),
             "attachments": [{"filename": a.get("filename"), "size": a.get("size")} for a in parsed.get("attachments", [])],
-            "body": body,
+            "body": full_body[:mc],
+            "body_chars": len(full_body),
+            "body_truncated": len(full_body) > mc,
         }
+    finally:
+        try:
+            imap.logout()
+        except Exception:
+            pass
+
+
+def mail_read_messages(user_email: str, seqs: Any, folder: str = "INBOX", max_chars: int = 1500, limit: int = 10) -> Dict[str, Any]:
+    """Read multiple emails in one IMAP session (batch tool for efficiency)."""
+    if isinstance(seqs, str):
+        raw_list = [s.strip() for s in re.split(r"[,\s]+", seqs) if s.strip()]
+    elif isinstance(seqs, list):
+        raw_list = [str(s).strip() for s in seqs if str(s).strip()]
+    else:
+        raw_list = []
+    ordered: List[str] = []
+    seen = set()
+    for s in raw_list:
+        if s not in seen:
+            seen.add(s)
+            ordered.append(s)
+    if not ordered:
+        raise RuntimeError("seqs must contain at least one IMAP sequence number from mail_list_messages")
+    lim = max(1, min(20, int(limit or 10)))
+    ordered = ordered[:lim]
+    mc = max(200, min(4000, int(max_chars or 1500)))
+    cfg = fml.load_config()
+    imap = fml.imap_connect(cfg, user_email)
+    try:
+        sel = folder or "INBOX"
+        typ, _ = imap.select(sel, readonly=True)
+        if typ != "OK":
+            raise RuntimeError(f"Cannot open mailbox folder '{sel}'")
+        out: List[Dict[str, Any]] = []
+        errors: List[Dict[str, Any]] = []
+        for seq in ordered:
+            try:
+                _, fetch_data = imap.fetch(seq.encode(), "(RFC822)")
+                if not fetch_data or not isinstance(fetch_data[0], tuple):
+                    errors.append({"seq": seq, "error": "not found"})
+                    continue
+                parsed = fml.parse_email_message(fetch_data[0][1], save_dir=None)
+                full_body = parsed.get("body") or ""
+                out.append({
+                    "seq": seq,
+                    "from": parsed.get("from_raw"),
+                    "to": parsed.get("to"),
+                    "subject": parsed.get("subject"),
+                    "date": parsed.get("date"),
+                    "message_id": parsed.get("message_id"),
+                    "attachments": [{"filename": a.get("filename"), "size": a.get("size")} for a in parsed.get("attachments", [])],
+                    "body": full_body[:mc],
+                    "body_chars": len(full_body),
+                    "body_truncated": len(full_body) > mc,
+                })
+            except Exception as exc:
+                errors.append({"seq": seq, "error": str(exc)[:200]})
+        res: Dict[str, Any] = {"folder": sel, "count": len(out), "messages": out}
+        if errors:
+            res["errors"] = errors
+        return res
     finally:
         try:
             imap.logout()
@@ -932,6 +2225,15 @@ def enrich_email_draft(row: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, A
     d["to_profiles"] = to_profs
     d["cc_profiles"] = cc_profs
     d["bcc_profiles"] = bcc_profs
+    raw_atts = d.get("attachments")
+    if raw_atts is None:
+        try:
+            raw_atts = json.loads(d.pop("attachments_json", "[]") or "[]")
+        except Exception:
+            raw_atts = []
+    else:
+        d.pop("attachments_json", None)
+    d["attachments"] = raw_atts if isinstance(raw_atts, list) else []
     d["drafted_by_ai"] = True
     return d
 
@@ -945,20 +2247,23 @@ def create_email_draft(
     cc_addrs: str = "",
     bcc_addrs: str = "",
     in_reply_to: str = "",
+    attachments: Optional[List[Any]] = None,
 ) -> Dict[str, Any]:
     draft_id = "drf-" + uuid.uuid4().hex[:10]
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
     to_norm, _ = _resolve_contact_list(to_addrs)
     cc_norm, _ = _resolve_contact_list(cc_addrs)
     bcc_norm, _ = _resolve_contact_list(bcc_addrs)
+    resolved_atts = _resolve_ws_attachments(user["user"], attachments) if attachments else []
+    atts_json = json.dumps(resolved_atts)
     with DB_LOCK:
         conn = db_conn()
         conn.execute(
             """
-            INSERT INTO email_drafts (id, user_id, user_email, session_id, to_addrs, cc_addrs, bcc_addrs, subject, body_md, in_reply_to, status, created_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            INSERT INTO email_drafts (id, user_id, user_email, session_id, to_addrs, cc_addrs, bcc_addrs, subject, body_md, in_reply_to, attachments_json, status, created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
-            (draft_id, user["user"], user["email"], session_id, to_norm, cc_norm, bcc_norm, subject.strip(), body_md.strip(), in_reply_to.strip(), "draft", now),
+            (draft_id, user["user"], user["email"], session_id, to_norm, cc_norm, bcc_norm, subject.strip(), body_md.strip(), in_reply_to.strip(), atts_json, "draft", now),
         )
         conn.commit()
         conn.close()
@@ -972,7 +2277,8 @@ def create_email_draft(
             "subject": subject.strip(),
             "body_md": body_md.strip(),
             "in_reply_to": in_reply_to.strip(),
-            "message": "Draft created cleanly. Ready for user to click Send Email.",
+            "attachments": resolved_atts,
+            "message": f"Draft created cleanly with {len(resolved_atts)} attachment(s). Ready for user to click Send Email.",
         },
         user,
     )
@@ -994,6 +2300,14 @@ def send_confirmed_draft(draft_id: str, user: Dict[str, Any], overrides: Dict[st
     bcc_raw = (overrides.get("bcc") if "bcc" in overrides else (row["bcc_addrs"] if "bcc_addrs" in row.keys() else "")) or ""
     subj = (overrides.get("subject") if "subject" in overrides else row["subject"]) or "(no subject)"
     body = (overrides.get("body_md") if "body_md" in overrides else row["body_md"]) or ""
+    if "attachments" in overrides and isinstance(overrides.get("attachments"), list):
+        resolved_atts = _resolve_ws_attachments(user["user"], overrides.get("attachments"))
+    else:
+        try:
+            saved_atts = json.loads((row["attachments_json"] if "attachments_json" in row.keys() else "[]") or "[]")
+        except Exception:
+            saved_atts = []
+        resolved_atts = _resolve_ws_attachments(user["user"], saved_atts) if saved_atts else []
     to_norm, _ = _resolve_contact_list(to_raw)
     cc_norm, _ = _resolve_contact_list(cc_raw)
     bcc_norm, _ = _resolve_contact_list(bcc_raw)
@@ -1018,15 +2332,44 @@ def send_confirmed_draft(draft_id: str, user: Dict[str, Any], overrides: Dict[st
         msg["In-Reply-To"] = row["in_reply_to"]
         msg["References"] = row["in_reply_to"]
 
+    st_ws = workspace_status(user["user"])
+    vol_base = f"/var/lib/docker/volumes/{st_ws['container']}-config/_data"
+    cid_map, inline_imgs = fml._extract_local_md_images(body, search_roots=[vol_base])
     plain_body, html_body = fml.format_markdown_email_html(
         body,
         sender_name=user["full_name"],
         sender_role=user.get("role") or "Firm Member",
         sender_email=from_addr,
         subject=subj,
+        cid_map=cid_map,
     )
     msg.set_content(plain_body)
     msg.add_alternative(html_body, subtype="html")
+    if inline_imgs:
+        html_part = msg.get_payload(1)
+        for im in inline_imgs:
+            html_part.add_related(
+                im["data"],
+                maintype=im["maintype"],
+                subtype=im["subtype"],
+                cid=f"<{im['cid']}>",
+                filename=im["filename"],
+            )
+
+    attached_names: List[str] = []
+    total_att_bytes = 0
+    max_single_bytes = 20 * 1024 * 1024
+    max_total_bytes = 25 * 1024 * 1024
+    for att in resolved_atts:
+        data, ctype, fname = workspace_read_raw(user["user"], att["path"])
+        if len(data) > max_single_bytes:
+            raise RuntimeError(f"Attachment '{fname}' exceeds 20 MB limit")
+        total_att_bytes += len(data)
+        if total_att_bytes > max_total_bytes:
+            raise RuntimeError("Total email attachments exceed 25 MB limit")
+        maintype, subtype = (ctype.split(";", 1)[0].strip().split("/", 1) if ctype and "/" in ctype else ("application", "octet-stream"))
+        msg.add_attachment(data, maintype=maintype, subtype=subtype, filename=fname)
+        attached_names.append(fname)
 
     all_rcpts = list(dict.fromkeys(to_list + cc_list + bcc_list))
     with smtplib.SMTP_SSL(cfg["smtp_host"], int(cfg.get("smtp_port", 465)), context=fml._ssl_context(), timeout=30) as srv:
@@ -1045,18 +2388,18 @@ def send_confirmed_draft(draft_id: str, user: Dict[str, Any], overrides: Dict[st
     with DB_LOCK:
         conn = db_conn()
         conn.execute(
-            "UPDATE email_drafts SET to_addrs=?, cc_addrs=?, bcc_addrs=?, subject=?, body_md=?, status='sent', message_id=?, sent_at=? WHERE id=?",
-            (", ".join(to_list), ", ".join(cc_list), ", ".join(bcc_list), subj, body, msg_id, sent_at, draft_id),
+            "UPDATE email_drafts SET to_addrs=?, cc_addrs=?, bcc_addrs=?, subject=?, body_md=?, attachments_json=?, status='sent', message_id=?, sent_at=? WHERE id=?",
+            (", ".join(to_list), ", ".join(cc_list), ", ".join(bcc_list), subj, body, json.dumps(resolved_atts), msg_id, sent_at, draft_id),
         )
         conn.commit()
         conn.close()
     record_audit(
         user,
         "EMAIL_SENT",
-        f"Sent email '{subj}' to {', '.join(to_list)}",
+        f"Sent email '{subj}' to {', '.join(to_list)}" + (f" ({len(attached_names)} attachment(s))" if attached_names else ""),
         status="ok",
         session_id=row["session_id"],
-        details=f"Message-ID: {msg_id}",
+        details=f"Message-ID: {msg_id}" + (f" | attachments={attached_names}" if attached_names else ""),
     )
     return enrich_email_draft(
         {
@@ -1067,6 +2410,7 @@ def send_confirmed_draft(draft_id: str, user: Dict[str, Any], overrides: Dict[st
             "to": ", ".join(to_list),
             "cc": ", ".join(cc_list),
             "bcc": ", ".join(bcc_list),
+            "attachments": resolved_atts,
             "subject": subj,
             "body_md": body,
         },
@@ -2031,13 +3375,18 @@ def uninstall_marketplace_skill(user: Dict[str, Any], skill_id: str) -> Dict[str
 
 
 BUILTIN_PLUGINS = [
-    {"id": "mail", "name": "Firm Mail Inbox", "description": "Read/summarize inbox & unread emails, draft replies (confirm before send)", "cap": "mail", "logo_url": "icons/snappymail.svg"},
-    {"id": "workspace", "name": "Workspace (ff) Runtime", "description": "Run shell commands, read/write files & generate reports inside your ff workspace", "cap": "workspace", "logo_url": "icons/myapps.svg"},
-    {"id": "paperclip", "name": "Paperclip Agents & Issues", "description": "Inspect recent company issues, statuses, and AI agent runs", "cap": "paperclip", "logo_url": "icons/paperclip.svg"},
+    {"id": "mail", "name": "Firm Mail Inbox", "description": "Read/summarize inbox & unread emails, list folders, draft replies (confirm before send)", "cap": "mail", "logo_url": "icons/snappymail.svg"},
+    {"id": "workspace", "name": "Workspace (ff) Runtime", "description": "Search, grep, slice-read/write files & run shell commands inside your ff workspace", "cap": "workspace", "logo_url": "icons/myapps.svg"},
+    {"id": "directory", "name": "Firm Directory", "description": "Search LLDAP colleagues, roles, groups, and email addresses", "cap": "directory", "logo_url": "icons/lldap.svg"},
+    {"id": "docs", "name": "Firm Docs & Memory", "description": "Browse, search, and slice-read internal documentation (/home/ubuntu/Memory)", "cap": "docs", "logo_url": "icons/internal.svg"},
+    {"id": "paperclip", "name": "Paperclip Agents & Issues", "description": "Search/filter company issues, read issue details & comments, and inspect AI agents", "cap": "paperclip", "logo_url": "icons/paperclip.svg"},
     {"id": "jobs", "name": "Scheduled Jobs & Logs", "description": "Check systemd timers, schedules, and service journal logs", "cap": "jobs", "logo_url": "icons/status.svg"},
-    {"id": "dba", "name": "Databases & Backups", "description": "Inspect discovered databases, run read-only SQL, and check firm backups", "cap": "dba", "logo_url": "icons/db.svg"},
-    {"id": "incidents", "name": "Incidents & Firm Docs", "description": "Query active/resolved incidents and internal Memory docs", "cap": "incidents", "logo_url": "icons/incidents.svg"},
-    {"id": "web_search", "name": "DeepSeek Web Search", "description": "Search the live web and fetch pages using firm internal Search API", "cap": "web_search", "logo_url": "https://cdn.deepseek.com/site-icons/deepseek.com"},
+    {"id": "dba", "name": "Databases & Backups", "description": "Inspect DB catalog, overviews, schemas, browse tables, read-only SQL, and backups", "cap": "dba", "logo_url": "icons/db.svg"},
+    {"id": "incidents", "name": "Incidents & Alerts", "description": "Query active/resolved incidents and alert ingests", "cap": "incidents", "logo_url": "icons/incidents.svg"},
+    {"id": "monitoring", "name": "Live Monitoring", "description": "Query Uptime Kuma monitor health and active Netdata cluster alarms", "cap": "monitoring", "logo_url": "icons/metrics.svg"},
+    {"id": "repos", "name": "Firm Code Repositories", "description": "Read-only search, slice-read, and commit history across authorized firm repos", "cap": "repos", "logo_url": "icons/goto.svg"},
+    {"id": "audit", "name": "MyAI Audit Logs", "description": "Admins only: filter and inspect MyAI tool/chat audit logs", "cap": "audit", "logo_url": "icons/firewall.svg"},
+    {"id": "web_search", "name": "DeepSeek Web Search", "description": "Search the live web and slice-fetch pages using firm internal Search API", "cap": "web_search", "logo_url": "https://cdn.deepseek.com/site-icons/deepseek.com"},
 ]
 
 
@@ -2093,6 +3442,111 @@ def save_user_settings(user: Dict[str, Any], data: Dict[str, Any]) -> Dict[str, 
     return get_user_settings(user)
 
 
+# --------------------------------------------------------------------------- #
+# Agent Harness Helpers: compact tool results, content extraction, tool cache
+# --------------------------------------------------------------------------- #
+# Read-only tools safe to replay from a per-turn cache when the model repeats
+# the exact same call with identical arguments.
+READONLY_TOOLS = {
+    "mail_list_messages",
+    "mail_read_message",
+    "mail_read_messages",
+    "workspace_list_files",
+    "workspace_read_file",
+    "paperclip_list_issues",
+    "paperclip_list_agents",
+    "jobs_list_status",
+    "jobs_read_logs",
+    "db_list_catalog",
+    "db_query_readonly",
+    "backups_summary",
+    "incidents_list",
+    "incidents_get",
+    "docs_search",
+    "docs_read",
+    "docs_list",
+    "web_search",
+    "web_fetch",
+}
+
+
+def _extract_content(content: Any) -> str:
+    """Normalize OpenAI-style message content (string or content-parts list)."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: List[str] = []
+        for p in content:
+            if isinstance(p, str):
+                parts.append(p)
+            elif isinstance(p, dict):
+                txt = p.get("text")
+                if isinstance(txt, str):
+                    parts.append(txt)
+        return "".join(parts)
+    if content is None:
+        return ""
+    return str(content)
+
+
+def _clip_text(value: Any, max_len: int) -> str:
+    txt = "" if value is None else str(value)
+    if len(txt) <= max_len:
+        return txt
+    return txt[:max_len] + f"… [truncated {len(txt) - max_len} chars]"
+
+
+def _shrink_obj(obj: Any, max_str: int, max_list: int) -> Any:
+    if isinstance(obj, str):
+        return _clip_text(obj, max_str)
+    if obj is None or isinstance(obj, (int, float, bool)):
+        return obj
+    if isinstance(obj, list):
+        out = [_shrink_obj(x, max_str, max_list) for x in obj[:max_list]]
+        if len(obj) > max_list:
+            out.append(f"… [{len(obj) - max_list} more items omitted]")
+        return out
+    if isinstance(obj, tuple):
+        return _shrink_obj(list(obj), max_str, max_list)
+    if isinstance(obj, dict):
+        return {str(k): _shrink_obj(v, max_str, max_list) for k, v in obj.items()}
+    return _clip_text(obj, max_str)
+
+
+def _fit_tool_result(result_obj: Any, max_chars: int = 8000) -> str:
+    """Serialize a tool result to VALID JSON no larger than max_chars.
+
+    Tries to preserve structure by clipping strings/lists first; only falls
+    back to a clipped preview envelope for pathological payloads.
+    """
+    try:
+        full = json.dumps(result_obj, default=str, ensure_ascii=False)
+    except Exception:
+        full = json.dumps({"_unserializable": _clip_text(result_obj, max_chars)})
+    if len(full) <= max_chars:
+        return full
+    for max_str, max_list in ((2000, 30), (800, 12), (300, 6)):
+        shrunk = _shrink_obj(result_obj, max_str, max_list)
+        try:
+            if isinstance(shrunk, dict):
+                candidate = dict(shrunk)
+                candidate["_truncated"] = True
+            else:
+                candidate = shrunk
+            txt = json.dumps(candidate, default=str, ensure_ascii=False)
+        except Exception:
+            continue
+        if len(txt) <= max_chars:
+            return txt
+    head = full[: max(200, max_chars - 260)]
+    return json.dumps({
+        "_truncated": True,
+        "original_chars": len(full),
+        "note": "Tool result was too large and clipped. Refine the call (filters/limits/path) or read a narrower section.",
+        "partial_json": head,
+    }, ensure_ascii=False)
+
+
 def build_tools_for_user(user: Dict[str, Any], settings: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Dict[str, str]]:
     caps = user["capabilities"]
     disabled = set(settings.get("disabled_plugins") or [])
@@ -2100,6 +3554,10 @@ def build_tools_for_user(user: Dict[str, Any], settings: Dict[str, Any]) -> Tupl
     tools: List[Dict[str, Any]] = []
 
     def add_tool(plugin_id: str, name: str, description: str, parameters: dict):
+        if plugin_id == "core":
+            tool_to_plugin[name] = "core"
+            tools.append({"type": "function", "function": {"name": name, "description": description, "parameters": parameters}})
+            return
         if plugin_id in disabled:
             return
         cap_key = next((p["cap"] for p in BUILTIN_PLUGINS if p["id"] == plugin_id), "mail")
@@ -2108,40 +3566,106 @@ def build_tools_for_user(user: Dict[str, Any], settings: Dict[str, Any]) -> Tupl
         tool_to_plugin[name] = plugin_id
         tools.append({"type": "function", "function": {"name": name, "description": description, "parameters": parameters}})
 
-    add_tool("mail", "mail_list_messages", "List messages in the current user's firm mailbox (supports unread_only and search query).", {
+    add_tool("core", "update_plan", "Maintain a short visible task plan for multi-step work. Call once early with the steps, then call again as steps complete (keep it <= 5 concise items). Keeps you on track and shows progress to the user.", {
+        "type": "object",
+        "properties": {
+            "plan": {
+                "type": "array",
+                "description": "Ordered plan steps with status.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "step": {"type": "string", "description": "Concise step description"},
+                        "status": {"type": "string", "enum": ["pending", "in_progress", "done", "blocked"]},
+                    },
+                    "required": ["step", "status"],
+                },
+            },
+        },
+        "required": ["plan"],
+    })
+    add_tool("mail", "mail_list_folders", "List available IMAP folders in the current user's mailbox (e.g. INBOX, Sent, Drafts).", {
+        "type": "object",
+        "properties": {},
+    })
+    add_tool("mail", "mail_list_messages", "List messages in the current user's firm mailbox (supports folder, unread_only, sender, since_days, and query filters). Returns seq numbers for mail_read_message(s).", {
         "type": "object",
         "properties": {
             "folder": {"type": "string", "default": "INBOX"},
             "unread_only": {"type": "boolean", "default": False},
             "query": {"type": "string", "default": ""},
+            "sender": {"type": "string", "default": "", "description": "Filter by sender email/name substring"},
+            "since_days": {"type": "integer", "default": 0, "description": "Only messages from the last N days (0 = all)"},
             "limit": {"type": "integer", "default": 15},
         },
     })
-    add_tool("mail", "mail_read_message", "Read full body and headers of an email by its IMAP sequence number.", {
+    add_tool("mail", "mail_read_messages", "Batch-read multiple emails in ONE IMAP connection by their seq numbers from mail_list_messages. Use this instead of many single mail_read_message calls. Body is truncated per message (max_chars, default 1500; up to 20 messages).", {
         "type": "object",
-        "properties": {"seq": {"type": "string"}, "folder": {"type": "string", "default": "INBOX"}},
+        "properties": {
+            "seqs": {"type": "array", "items": {"type": "string"}, "description": "IMAP seq numbers from mail_list_messages, e.g. ['101','102','103']"},
+            "folder": {"type": "string", "default": "INBOX"},
+            "max_chars": {"type": "integer", "default": 1500},
+            "limit": {"type": "integer", "default": 10},
+        },
+        "required": ["seqs"],
+    })
+    add_tool("mail", "mail_read_message", "Read full body and headers of a single email by its IMAP sequence number. To read several emails, prefer mail_read_messages.", {
+        "type": "object",
+        "properties": {
+            "seq": {"type": "string"},
+            "folder": {"type": "string", "default": "INBOX"},
+            "max_chars": {"type": "integer", "default": 4000},
+        },
         "required": ["seq"],
     })
-    add_tool("mail", "mail_create_draft", "Draft an email for the user to review and click Send in the MyAI UI. NEVER claims the email is already sent.", {
+    add_tool("mail", "mail_create_draft", "Draft an email for the user to review and click Send in the MyAI UI. Supports full Markdown (tables, headings, lists, callouts, links, images) and real workspace file attachments via `attachments`. NEVER claims the email is already sent.", {
         "type": "object",
         "properties": {
             "to": {"type": "string", "description": "Comma-separated recipient email(s) or firm username (e.g. admin@rohan.run.place)"},
             "cc": {"type": "string", "default": ""},
             "bcc": {"type": "string", "default": ""},
             "subject": {"type": "string"},
-            "body_markdown": {"type": "string", "description": "Email body in clean Markdown (no signature block needed; appended automatically)."},
+            "body_markdown": {"type": "string", "description": "Email body in clean Markdown — supports tables, headings, lists, code blocks, callouts, links, and ![alt](/config/...) or https:// images."},
+            "attachments": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Optional list of workspace file paths to attach to the email, e.g. ['/config/reports/feedback.pdf']",
+            },
             "in_reply_to": {"type": "string", "default": ""},
         },
         "required": ["to", "subject", "body_markdown"],
     })
 
-    add_tool("workspace", "workspace_list_files", "List files inside the user's ff workspace container under /config.", {
+    add_tool("workspace", "workspace_list_files", "List files inside one directory of the user's ff workspace container under /config.", {
         "type": "object",
         "properties": {"path": {"type": "string", "default": "/config"}},
     })
-    add_tool("workspace", "workspace_read_file", "Read a text/report/code file inside the user's ff workspace.", {
+    add_tool("workspace", "workspace_search_files", "Recursively search for files/folders across the user's ff workspace (/config) by name/path substring or extension. Prefer this over shell find.", {
         "type": "object",
-        "properties": {"path": {"type": "string"}},
+        "properties": {
+            "query": {"type": "string", "default": "", "description": "Filename/path substring to match"},
+            "ext": {"type": "string", "default": "", "description": "Optional extension filter e.g. md, py, pdf"},
+            "limit": {"type": "integer", "default": 25},
+        },
+    })
+    add_tool("workspace", "workspace_grep", "Search text/regex inside files in the user's ff workspace (/config). Returns compact path:line:snippet hits instead of dumping whole files.", {
+        "type": "object",
+        "properties": {
+            "pattern": {"type": "string", "description": "Search text or regex"},
+            "path": {"type": "string", "default": "/config"},
+            "max_matches": {"type": "integer", "default": 30},
+            "case_sensitive": {"type": "boolean", "default": False},
+        },
+        "required": ["pattern"],
+    })
+    add_tool("workspace", "workspace_read_file", "Read a text/report/code file inside the user's ff workspace. For large files, pass start_line and end_line to read only the needed slice.", {
+        "type": "object",
+        "properties": {
+            "path": {"type": "string"},
+            "start_line": {"type": "integer", "default": 0},
+            "end_line": {"type": "integer", "default": 0},
+            "max_chars": {"type": "integer", "default": 8000},
+        },
         "required": ["path"],
     })
     add_tool("workspace", "workspace_write_file", "Write a report, note, script, or file into the user's ff workspace (/config/...).", {
@@ -2154,19 +3678,110 @@ def build_tools_for_user(user: Dict[str, Any], settings: Dict[str, Any]) -> Tupl
         "properties": {"command": {"type": "string"}, "cwd": {"type": "string", "default": "/config"}},
         "required": ["command"],
     })
-
-    add_tool("paperclip", "paperclip_list_issues", "List recent Paperclip company issues (ROH-*) and statuses.", {
+    add_tool("workspace", "browser_status", "Inspect the user's live authenticated browser state (running, URL, title, tabs, paused/control status, synced Firefox cookies count).", {
         "type": "object",
-        "properties": {"status": {"type": "string", "default": ""}, "limit": {"type": "integer", "default": 15}},
+        "properties": {},
+    })
+    add_tool("workspace", "browser_sync_profile", "Safely load cookies, localStorage, sessions, and tokens from the user's active desktop Firefox profile into the live automated browser (never returns raw secret values).", {
+        "type": "object",
+        "properties": {"reopen": {"type": "boolean", "default": True}},
+    })
+    add_tool("workspace", "browser_open", "Navigate the live browser (using the user's synced Firefox session) to a URL. Appears live in the Browser tab so the user can watch or take control.", {
+        "type": "object",
+        "properties": {
+            "url": {"type": "string"},
+            "headed": {"type": "boolean", "description": "Optional: true shows the browser on the Selkies desktop too"},
+        },
+        "required": ["url"],
+    })
+    add_tool("workspace", "browser_snapshot", "Read a compact snapshot of the current browser page: URL, title, visible text slice, and numbered interactive element refs ([e1], [e2]...) for clicking/filling.", {
+        "type": "object",
+        "properties": {"max_chars": {"type": "integer", "default": 3500}},
+    })
+    add_tool("workspace", "browser_click", "Click an element in the live browser by ref (e.g. 'e3'), CSS selector, or visible text.", {
+        "type": "object",
+        "properties": {"target": {"type": "string", "description": "Element ref from browser_snapshot (e.g. e3), CSS selector, or visible text"}},
+        "required": ["target"],
+    })
+    add_tool("workspace", "browser_fill", "Fill an input/textarea in the live browser by ref (e.g. 'e2'), CSS selector, placeholder, or label.", {
+        "type": "object",
+        "properties": {
+            "target": {"type": "string"},
+            "value": {"type": "string"},
+            "press_enter": {"type": "boolean", "default": False},
+        },
+        "required": ["target", "value"],
+    })
+    add_tool("workspace", "browser_press", "Press a keyboard key in the live browser (e.g. Enter, Tab, Escape, ArrowDown).", {
+        "type": "object",
+        "properties": {"key": {"type": "string"}},
+        "required": ["key"],
+    })
+    add_tool("workspace", "browser_scroll", "Scroll the live browser page (down, up, top, bottom).", {
+        "type": "object",
+        "properties": {
+            "direction": {"type": "string", "enum": ["down", "up", "top", "bottom"], "default": "down"},
+            "pixels": {"type": "integer", "default": 550},
+        },
+    })
+    add_tool("workspace", "browser_tabs", "List, open, switch, or close tabs in the live browser.", {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["list", "new", "switch", "close"], "default": "list"},
+            "index": {"type": "integer", "default": 0},
+            "url": {"type": "string", "default": ""},
+        },
+    })
+    add_tool("workspace", "browser_eval", "Evaluate a compact JavaScript expression in the live browser page.", {
+        "type": "object",
+        "properties": {"expression": {"type": "string"}},
+        "required": ["expression"],
+    })
+    add_tool("workspace", "browser_close", "Stop the automated browser session cleanly (leaves the user's desktop Firefox untouched).", {
+        "type": "object",
+        "properties": {},
+    })
+
+    add_tool("directory", "directory_search_people", "Search the firm LLDAP directory for colleagues' names, emails, roles, and SSO groups. Use before drafting emails if unsure of an address.", {
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "default": "", "description": "Name, username, email, role, or group filter (empty lists up to limit)"},
+            "limit": {"type": "integer", "default": 15},
+        },
+    })
+
+    add_tool("paperclip", "paperclip_list_issues", "List/filter Paperclip company issues (ROH-*) with compact status counts. Use query/status/priority/assignee to narrow results; use paperclip_get_issue for full detail & comments.", {
+        "type": "object",
+        "properties": {
+            "status": {"type": "string", "default": ""},
+            "priority": {"type": "string", "default": ""},
+            "query": {"type": "string", "default": ""},
+            "assignee": {"type": "string", "default": "", "description": "Assignee agent id or name substring"},
+            "limit": {"type": "integer", "default": 15},
+        },
+    })
+    add_tool("paperclip", "paperclip_get_issue", "Read full detail and optional recent comments for one Paperclip issue by identifier (e.g. ROH-78) or UUID.", {
+        "type": "object",
+        "properties": {
+            "id": {"type": "string", "description": "Issue identifier (e.g. ROH-78) or UUID"},
+            "include_comments": {"type": "boolean", "default": True},
+            "comment_limit": {"type": "integer", "default": 10},
+            "max_chars": {"type": "integer", "default": 4000},
+        },
+        "required": ["id"],
     })
     add_tool("paperclip", "paperclip_list_agents", "List Paperclip AI agents, roles, and live status.", {
         "type": "object",
         "properties": {},
     })
 
-    add_tool("jobs", "jobs_list_status", "Inspect scheduled jobs, timers, and services status from jobs.rohan.run.place.", {
+    add_tool("jobs", "jobs_list_status", "Inspect compact scheduled timers/cron/loops and service health from jobs.rohan.run.place. Supports filtering by text query or only problems.", {
         "type": "object",
-        "properties": {},
+        "properties": {
+            "query": {"type": "string", "default": ""},
+            "only_problems": {"type": "boolean", "default": False},
+            "limit": {"type": "integer", "default": 40},
+        },
     })
     add_tool("jobs", "jobs_read_logs", "Read recent systemd journal logs for a specific job/service unit.", {
         "type": "object",
@@ -2178,6 +3793,33 @@ def build_tools_for_user(user: Dict[str, Any], settings: Dict[str, Any]) -> Tupl
         "type": "object",
         "properties": {},
     })
+    add_tool("dba", "db_overview", "Get compact metadata/health overview for one discovered database id.", {
+        "type": "object",
+        "properties": {"db_id": {"type": "string"}},
+        "required": ["db_id"],
+    })
+    add_tool("dba", "db_list_objects", "List tables, views, or keys inside one database matching an optional glob pattern.", {
+        "type": "object",
+        "properties": {
+            "db_id": {"type": "string"},
+            "pattern": {"type": "string", "default": "*"},
+            "limit": {"type": "integer", "default": 50},
+        },
+        "required": ["db_id"],
+    })
+    add_tool("dba", "db_browse_table", "Paginated read-only browse of rows from one table with optional search and sorting (page_size <= 25). Prefer this over blind SELECT *.", {
+        "type": "object",
+        "properties": {
+            "db_id": {"type": "string"},
+            "table": {"type": "string"},
+            "page": {"type": "integer", "default": 1},
+            "page_size": {"type": "integer", "default": 15},
+            "search": {"type": "string", "default": ""},
+            "sort": {"type": "string", "default": ""},
+            "dir": {"type": "string", "default": "asc"},
+        },
+        "required": ["db_id", "table"],
+    })
     add_tool("dba", "db_query_readonly", "Execute a read-only SQL SELECT/PRAGMA query against a discovered SQLite/PostgreSQL DB id.", {
         "type": "object",
         "properties": {"db_id": {"type": "string"}, "sql": {"type": "string"}},
@@ -2188,29 +3830,132 @@ def build_tools_for_user(user: Dict[str, Any], settings: Dict[str, Any]) -> Tupl
         "properties": {},
     })
 
-    add_tool("incidents", "incidents_list", "List firm incidents from incidents.rohan.run.place (all or open).", {
+    add_tool("incidents", "incidents_list", "List firm incidents with compact summaries and counts by status/severity. Filter with status (normalized OR raw, e.g. 'open', 'investigating', 'unknown'), severity (e.g. 'SEV-2'), or query text. Never returns giant fields; use incidents_get for one incident's full detail.", {
         "type": "object",
-        "properties": {"status": {"type": "string", "default": ""}},
+        "properties": {
+            "status": {"type": "string", "default": "", "description": "Status filter (normalized or raw, case-insensitive; 'open' = not resolved)"},
+            "severity": {"type": "string", "default": "", "description": "Severity filter e.g. SEV-1, SEV-2"},
+            "query": {"type": "string", "default": "", "description": "Text filter over id/title/summary/owner/primary issue"},
+            "limit": {"type": "integer", "default": 20},
+        },
     })
-    add_tool("docs", "docs_search", "Search internal firm documentation (/home/ubuntu/Memory).", {
+    add_tool("incidents", "incidents_get", "Read full details of one incident (summary, impact, evidence, root cause, remediation, issues) by id/slug. Markdown is only included if include_markdown=true.", {
         "type": "object",
-        "properties": {"query": {"type": "string"}},
+        "properties": {
+            "id": {"type": "string", "description": "Incident id/slug, e.g. INC-2026-12-16-02"},
+            "include_markdown": {"type": "boolean", "default": False},
+        },
+        "required": ["id"],
+    })
+    add_tool("incidents", "alerts_list", "List recent alert ingests from incident-viewer (Kuma/Netdata webhooks). Filter by query, status, or limit.", {
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "default": ""},
+            "status": {"type": "string", "default": ""},
+            "limit": {"type": "integer", "default": 20},
+        },
+    })
+    add_tool("monitoring", "monitoring_status_summary", "Inspect live Uptime Kuma monitor health and response times with summary counts. Supports only_down and query filters.", {
+        "type": "object",
+        "properties": {
+            "only_down": {"type": "boolean", "default": False},
+            "query": {"type": "string", "default": ""},
+        },
+    })
+    add_tool("monitoring", "monitoring_alarms", "Inspect active Netdata cluster alarms (WARNING/CRITICAL). Optionally filter by severity.", {
+        "type": "object",
+        "properties": {
+            "severity": {"type": "string", "default": "", "description": "Optional: WARNING or CRITICAL"},
+        },
+    })
+    add_tool("repos", "repos_list", "List authorized internal firm code repositories (read-only).", {
+        "type": "object",
+        "properties": {},
+    })
+    add_tool("repos", "repo_search", "Search code/text inside one or all authorized firm repositories using git grep. Returns compact repo:path:line:snippet hits (secret files excluded).", {
+        "type": "object",
+        "properties": {
+            "query": {"type": "string"},
+            "repo_id": {"type": "string", "default": "", "description": "Optional repo id from repos_list; empty searches all"},
+            "max_matches": {"type": "integer", "default": 25},
+        },
         "required": ["query"],
     })
-    add_tool("docs", "docs_read", "Read an internal documentation file by relative path.", {
+    add_tool("repos", "repo_read_file", "Read a line-sliced section of a file inside an authorized firm repository (read-only; secret files blocked).", {
         "type": "object",
-        "properties": {"path": {"type": "string"}},
+        "properties": {
+            "repo_id": {"type": "string"},
+            "path": {"type": "string"},
+            "start_line": {"type": "integer", "default": 1},
+            "end_line": {"type": "integer", "default": 120},
+            "max_chars": {"type": "integer", "default": 6000},
+        },
+        "required": ["repo_id", "path"],
+    })
+    add_tool("repos", "repo_recent_commits", "List compact recent git commits for an authorized firm repository (optional path/author filter).", {
+        "type": "object",
+        "properties": {
+            "repo_id": {"type": "string"},
+            "path": {"type": "string", "default": ""},
+            "author": {"type": "string", "default": ""},
+            "limit": {"type": "integer", "default": 15},
+        },
+        "required": ["repo_id"],
+    })
+    add_tool("audit", "audit_query", "Admins only: query MyAI audit_logs with compact filters (actor, action, status, query, since_hours, limit).", {
+        "type": "object",
+        "properties": {
+            "actor": {"type": "string", "default": ""},
+            "action": {"type": "string", "default": ""},
+            "status": {"type": "string", "default": ""},
+            "query": {"type": "string", "default": ""},
+            "since_hours": {"type": "integer", "default": 24},
+            "limit": {"type": "integer", "default": 20},
+        },
+    })
+    add_tool("docs", "docs_list", "List files and subfolders in a directory of internal firm documentation (/home/ubuntu/Memory). Use to browse docs before reading.", {
+        "type": "object",
+        "properties": {"path": {"type": "string", "default": "", "description": "Relative directory path, empty for root"}},
+    })
+    add_tool("docs", "docs_search", "Search internal firm documentation (/home/ubuntu/Memory). Returns compact matching paths with short snippets (max_files default 8, matches_per_file default 2).", {
+        "type": "object",
+        "properties": {
+            "query": {"type": "string"},
+            "max_files": {"type": "integer", "default": 8},
+            "matches_per_file": {"type": "integer", "default": 2},
+        },
+        "required": ["query"],
+    })
+    add_tool("docs", "docs_read", "Read an internal documentation file by relative path. Supports start_line/end_line or offset/max_chars slicing to avoid filling context.", {
+        "type": "object",
+        "properties": {
+            "path": {"type": "string"},
+            "start_line": {"type": "integer", "default": 0},
+            "end_line": {"type": "integer", "default": 0},
+            "offset": {"type": "integer", "default": 0},
+            "max_chars": {"type": "integer", "default": 6000},
+        },
         "required": ["path"],
     })
 
-    add_tool("web_search", "web_search", "Search the live public web via internal DeepSeek Search API. Use automatically on demand whenever answering questions needing live internet facts, versions, docs, news, or verification.", {
+    add_tool("web_search", "web_search", "Search the live public web via internal DeepSeek Search API. Returns compact normalized titles, URLs, and short snippets.", {
         "type": "object",
-        "properties": {"query": {"type": "string"}, "count": {"type": "integer", "default": 5}},
+        "properties": {
+            "query": {"type": "string"},
+            "count": {"type": "integer", "default": 5},
+            "need_content": {"type": "boolean", "default": False},
+            "max_snippet_chars": {"type": "integer", "default": 320},
+        },
         "required": ["query"],
     })
-    add_tool("web_search", "web_fetch", "Fetch and read a webpage URL as Markdown via internal DeepSeek Fetch API.", {
+    add_tool("web_search", "web_fetch", "Fetch and read a webpage URL as Markdown via internal DeepSeek Fetch API. Supports max_chars, offset, and keyword focus query to keep context compact.", {
         "type": "object",
-        "properties": {"url": {"type": "string"}},
+        "properties": {
+            "url": {"type": "string"},
+            "max_chars": {"type": "integer", "default": 5000},
+            "offset": {"type": "integer", "default": 0},
+            "query": {"type": "string", "default": "", "description": "Optional keyword filter to extract only relevant paragraphs"},
+        },
         "required": ["url"],
     })
 
@@ -2286,16 +4031,60 @@ def execute_tool(
         "Remote-Email": user["email"],
     }
 
-    if tool_name == "mail_list_messages":
+    if tool_name == "update_plan":
+        raw_plan = args.get("plan")
+        if isinstance(raw_plan, str):
+            raw_plan = [ln.strip() for ln in raw_plan.splitlines() if ln.strip()]
+        if not isinstance(raw_plan, list):
+            raw_plan = []
+        plan: List[Dict[str, str]] = []
+        for item in raw_plan[:12]:
+            if isinstance(item, dict):
+                step_txt = str(item.get("step") or item.get("title") or item.get("task") or "").strip()
+                st_val = str(item.get("status") or "pending").lower().strip()
+            else:
+                step_txt = str(item).strip()
+                st_val = "pending"
+                low = step_txt.lower()
+                if low.startswith(("[x]", "done:", "done ", "✓")):
+                    st_val = "done"
+                    step_txt = re.sub(r"^(?:\[x\]|done:?|✓)\s*", "", step_txt, flags=re.I).strip()
+            if not step_txt:
+                continue
+            if st_val not in ("pending", "in_progress", "done", "blocked"):
+                st_val = "pending"
+            plan.append({"step": _clip_text(step_txt, 240), "status": st_val})
+        if not plan:
+            raise RuntimeError("update_plan requires a non-empty `plan` array of {step, status} items")
+        done_n = sum(1 for p in plan if p["status"] == "done")
+        res = {"ok": True, "plan": plan, "progress": f"{done_n}/{len(plan)} done"}
+    elif tool_name == "mail_list_folders":
+        res = mail_list_folders(user["email"])
+    elif tool_name == "mail_list_messages":
         res = mail_list_messages(
             user["email"],
             folder=args.get("folder", "INBOX"),
             unread_only=bool(args.get("unread_only", False)),
             query=args.get("query", ""),
+            sender=args.get("sender", ""),
+            since_days=int(args.get("since_days", 0) or 0),
             limit=int(args.get("limit", 15)),
         )
+    elif tool_name == "mail_read_messages":
+        res = mail_read_messages(
+            user["email"],
+            seqs=args.get("seqs") or [],
+            folder=args.get("folder", "INBOX"),
+            max_chars=int(args.get("max_chars", 1500) or 1500),
+            limit=int(args.get("limit", 10) or 10),
+        )
     elif tool_name == "mail_read_message":
-        res = mail_read_message(user["email"], seq=str(args.get("seq", "")), folder=args.get("folder", "INBOX"))
+        res = mail_read_message(
+            user["email"],
+            seq=str(args.get("seq", "")),
+            folder=args.get("folder", "INBOX"),
+            max_chars=int(args.get("max_chars", 4000) or 4000),
+        )
     elif tool_name == "mail_create_draft":
         draft_card = create_email_draft(
             user,
@@ -2306,38 +4095,179 @@ def execute_tool(
             cc_addrs=args.get("cc", ""),
             bcc_addrs=args.get("bcc", ""),
             in_reply_to=args.get("in_reply_to", ""),
+            attachments=args.get("attachments") or [],
         )
         res = draft_card
     elif tool_name == "workspace_list_files":
         res = workspace_list_files(user["user"], args.get("path", "/config"))
+    elif tool_name == "workspace_search_files":
+        res = workspace_search_files(
+            user["user"],
+            query=str(args.get("query") or ""),
+            ext=str(args.get("ext") or ""),
+            limit=int(args.get("limit", 25) or 25),
+        )
+    elif tool_name == "workspace_grep":
+        res = workspace_grep(
+            user["user"],
+            pattern=str(args.get("pattern") or ""),
+            path=str(args.get("path") or "/config"),
+            max_matches=int(args.get("max_matches", 30) or 30),
+            case_sensitive=bool(args.get("case_sensitive", False)),
+        )
     elif tool_name == "workspace_read_file":
-        res = workspace_read_file(user["user"], args.get("path", ""))
+        res = workspace_read_file(
+            user["user"],
+            args.get("path", ""),
+            start_line=int(args.get("start_line", 0) or 0),
+            end_line=int(args.get("end_line", 0) or 0),
+            max_chars=int(args.get("max_chars", 8000) or 8000),
+        )
+    elif tool_name == "directory_search_people":
+        qlow = str(args.get("query") or "").strip().lower()
+        lim = max(1, min(40, int(args.get("limit", 15) or 15)))
+        people = []
+        if os.path.isfile(LLDAP_DB_PATH):
+            conn = sqlite3.connect(f"file:{LLDAP_DB_PATH}?mode=ro", uri=True, timeout=2.0)
+            try:
+                rows = conn.execute("SELECT user_id, email, display_name FROM users ORDER BY user_id ASC").fetchall()
+                for uid, em, dname in rows:
+                    grows = conn.execute(
+                        "SELECT g.display_name FROM memberships m JOIN groups g ON g.group_id=m.group_id WHERE m.user_id=?",
+                        (uid,),
+                    ).fetchall()
+                    grps = [g[0] for g in grows]
+                    rrow = conn.execute(
+                        "SELECT user_attribute_value FROM user_attributes WHERE user_attribute_user_id=? AND user_attribute_name='role'",
+                        (uid,),
+                    ).fetchone()
+                    role_val = str(rrow[0] if rrow else "")
+                    hay = f"{uid} {em} {dname} {role_val} {' '.join(grps)}".lower()
+                    if qlow and qlow not in hay:
+                        continue
+                    people.append({"user_id": uid, "full_name": dname or uid, "email": em or "", "role": role_val, "groups": grps[:8]})
+            finally:
+                conn.close()
+        res = {"query": qlow, "total_matched": len(people), "people": people[:lim]}
     elif tool_name == "workspace_write_file":
         res = workspace_write_file(user["user"], args.get("path", ""), args.get("content", ""))
         artifact = {"type": "file", "path": res["path"], "bytes": res["bytes"]}
     elif tool_name == "workspace_exec":
         res = workspace_exec(user["user"], args.get("command", ""), cwd=args.get("cwd", "/config"))
+    elif tool_name == "browser_status":
+        res = browser_rpc(user["user"], "status", {}, from_agent=False)
+    elif tool_name == "browser_sync_profile":
+        res = browser_rpc(user["user"], "sync_profile", {"reopen": bool(args.get("reopen", True))}, from_agent=True)
+    elif tool_name == "browser_open":
+        p_b: Dict[str, Any] = {"url": str(args.get("url") or ""), "swarm": True}
+        if "headed" in args:
+            p_b["headed"] = bool(args.get("headed"))
+        res = browser_rpc(user["user"], "goto", p_b, from_agent=True)
+    elif tool_name == "browser_snapshot":
+        res = browser_rpc(user["user"], "snapshot", {"max_chars": int(args.get("max_chars", 3500) or 3500)}, from_agent=False)
+    elif tool_name == "browser_click":
+        res = browser_rpc(user["user"], "click", {"target": str(args.get("target") or "")}, from_agent=True)
+    elif tool_name == "browser_fill":
+        res = browser_rpc(user["user"], "fill", {"target": str(args.get("target") or ""), "value": str(args.get("value") or ""), "press_enter": bool(args.get("press_enter", False))}, from_agent=True)
+    elif tool_name == "browser_press":
+        res = browser_rpc(user["user"], "press", {"key": str(args.get("key") or "Enter")}, from_agent=True)
+    elif tool_name == "browser_scroll":
+        res = browser_rpc(user["user"], "scroll", {"direction": str(args.get("direction") or "down"), "pixels": int(args.get("pixels", 550) or 550)}, from_agent=True)
+    elif tool_name == "browser_tabs":
+        res = browser_rpc(user["user"], "tabs", {"action": str(args.get("action") or "list"), "index": int(args.get("index", 0) or 0), "url": str(args.get("url") or "")}, from_agent=True)
+    elif tool_name == "browser_eval":
+        res = browser_rpc(user["user"], "eval", {"expression": str(args.get("expression") or "")}, from_agent=True)
+    elif tool_name == "browser_close":
+        res = browser_rpc(user["user"], "stop", {}, from_agent=False)
     elif tool_name == "paperclip_list_issues":
         cfg = fml.load_config()
         issues = fml.paperclip_api(cfg, "GET", f"/api/companies/{cfg['company_id']}/issues", origin_user=user["user"])
+        counts_by_status: Dict[str, int] = {}
+        for i in issues:
+            sk = str(i.get("status") or "unknown").lower()
+            counts_by_status[sk] = counts_by_status.get(sk, 0) + 1
         st_f = (args.get("status") or "").lower().strip()
-        if st_f:
-            issues = [i for i in issues if (i.get("status") or "").lower() == st_f]
+        pr_f = (args.get("priority") or "").lower().strip()
+        qf = (args.get("query") or "").lower().strip()
+        af = (args.get("assignee") or "").lower().strip()
+        agent_names: Dict[str, str] = {}
+        if af or True:
+            try:
+                for a in fml.list_company_agents(cfg):
+                    agent_names[str(a.get("id") or "")] = str(a.get("name") or "")
+            except Exception:
+                pass
+        filtered = []
+        for i in issues:
+            if st_f and (i.get("status") or "").lower() != st_f:
+                continue
+            if pr_f and (i.get("priority") or "").lower() != pr_f:
+                continue
+            aid = str(i.get("assigneeAgentId") or "")
+            aname = agent_names.get(aid, "")
+            if af and af not in f"{aid} {aname}".lower():
+                continue
+            if qf and qf not in f"{i.get('identifier','')} {i.get('title','')} {i.get('description','')}".lower():
+                continue
+            filtered.append({
+                "identifier": i.get("identifier"),
+                "title": _clip_text(i.get("title") or "", 120),
+                "status": i.get("status"),
+                "priority": i.get("priority"),
+                "assignee": aname or aid or None,
+                "updatedAt": i.get("updatedAt"),
+            })
         lim = max(1, min(30, int(args.get("limit", 15))))
         res = {
-            "count": len(issues),
-            "issues": [
-                {
-                    "identifier": i.get("identifier"),
-                    "title": i.get("title"),
-                    "status": i.get("status"),
-                    "priority": i.get("priority"),
-                    "assigneeAgentId": i.get("assigneeAgentId"),
-                    "updatedAt": i.get("updatedAt"),
-                }
-                for i in issues[:lim]
-            ],
+            "total": len(issues),
+            "counts_by_status": counts_by_status,
+            "matched": len(filtered),
+            "issues": filtered[:lim],
+            "omitted": max(0, len(filtered) - lim),
         }
+    elif tool_name == "paperclip_get_issue":
+        cfg = fml.load_config()
+        ident = str(args.get("id") or "").strip()
+        if not ident:
+            raise RuntimeError("paperclip_get_issue requires `id` (e.g. ROH-78 or UUID)")
+        issue_uuid = ident
+        if not re.match(r"^[0-9a-f-]{32,36}$", ident, re.I):
+            all_iss = fml.paperclip_api(cfg, "GET", f"/api/companies/{cfg['company_id']}/issues", origin_user=user["user"])
+            hit = next((x for x in all_iss if str(x.get("identifier") or "").upper() == ident.upper()), None)
+            if not hit:
+                raise RuntimeError(f"Issue '{ident}' not found")
+            issue_uuid = hit["id"]
+        det = fml.paperclip_api(cfg, "GET", f"/api/issues/{urllib.parse.quote(issue_uuid)}", origin_user=user["user"])
+        mc = max(400, min(12000, int(args.get("max_chars", 4000) or 4000)))
+        desc = str(det.get("description") or "")
+        out_det: Dict[str, Any] = {
+            "id": det.get("id"),
+            "identifier": det.get("identifier"),
+            "title": det.get("title"),
+            "status": det.get("status"),
+            "priority": det.get("priority"),
+            "assigneeAgentId": det.get("assigneeAgentId"),
+            "updatedAt": det.get("updatedAt"),
+            "description": desc[:mc],
+            "description_truncated": len(desc) > mc,
+        }
+        if bool(args.get("include_comments", True)):
+            try:
+                cmts = fml.paperclip_api(cfg, "GET", f"/api/issues/{urllib.parse.quote(issue_uuid)}/comments", origin_user=user["user"])
+                clim = max(1, min(20, int(args.get("comment_limit", 10) or 10)))
+                if isinstance(cmts, list):
+                    out_det["total_comments"] = len(cmts)
+                    out_det["comments"] = [
+                        {
+                            "author": c.get("authorAgentId") or c.get("authorUserId") or c.get("author"),
+                            "createdAt": c.get("createdAt"),
+                            "body": _clip_text(c.get("body") or c.get("content") or "", 500),
+                        }
+                        for c in cmts[-clim:]
+                    ]
+            except Exception as exc:
+                out_det["comments_error"] = str(exc)
+        res = out_det
     elif tool_name == "paperclip_list_agents":
         cfg = fml.load_config()
         ags = fml.list_company_agents(cfg)
@@ -2346,12 +4276,36 @@ def execute_tool(
         data = _http_json(f"{JOBS_URL}/api/state", headers=sso_hdrs)
         timers = data.get("timers") or data.get("homelab_timers") or []
         services = data.get("services") or []
+        if not isinstance(timers, list):
+            timers = []
+        if not isinstance(services, list):
+            services = []
+        def _job_row(t: Any, kind: str) -> Dict[str, Any]:
+            if not isinstance(t, dict):
+                return {"kind": kind, "value": _clip_text(t, 120)}
+            row = {"kind": kind, "id": t.get("id") or t.get("name"), "description": _clip_text(t.get("description") or "", 160)}
+            for k in ("category", "unit_state", "active_state", "sub_state", "service_state", "service_result", "health", "last_run_ts", "next_run_ts", "duration_ms"):
+                if k in t:
+                    row[k] = t.get(k)
+            for k in ("schedule", "command", "expr"):
+                if t.get(k):
+                    row[k] = _clip_text(t.get(k), 120)
+                    break
+            return row
+        rows = [_job_row(t, "timer") for t in timers] + [_job_row(s, "service") for s in services]
+        qf = str(args.get("query") or "").strip().lower()
+        if qf:
+            rows = [r for r in rows if qf in json.dumps(r, default=str).lower()]
+        if bool(args.get("only_problems")):
+            rows = [r for r in rows if str(r.get("health") or "").lower() not in ("", "ok", "healthy") or r.get("active_state") == "failed" or r.get("service_state") == "failed"]
+        lim = max(1, min(80, int(args.get("limit", 40) or 40)))
         res = {
             "ok": data.get("ok"),
-            "timers_count": len(timers) if isinstance(timers, list) else timers,
-            "services_count": len(services) if isinstance(services, list) else 0,
-            "timers": timers[:25] if isinstance(timers, list) else timers,
-            "services": services[:25] if isinstance(services, list) else [],
+            "total_timers": len(timers),
+            "total_services": len(services),
+            "matched": len(rows),
+            "jobs": rows[:lim],
+            "omitted": max(0, len(rows) - lim),
         }
     elif tool_name == "jobs_read_logs":
         unit = urllib.parse.quote(str(args.get("unit", "")))
@@ -2366,6 +4320,25 @@ def execute_tool(
                 for d in data.get("databases", [])[:40]
             ],
         }
+    elif tool_name == "db_overview":
+        db_id = urllib.parse.quote(str(args.get("db_id", "")))
+        res = _http_json(f"{DB_EXPLORER_URL}/api/db/{db_id}/overview", headers=sso_hdrs)
+    elif tool_name == "db_list_objects":
+        db_id = urllib.parse.quote(str(args.get("db_id", "")))
+        pat = urllib.parse.quote(str(args.get("pattern") or "*"))
+        lim = max(1, min(100, int(args.get("limit", 50) or 50)))
+        res = _http_json(f"{DB_EXPLORER_URL}/api/db/{db_id}/objects?pattern={pat}&limit={lim}", headers=sso_hdrs)
+    elif tool_name == "db_browse_table":
+        db_id = urllib.parse.quote(str(args.get("db_id", "")))
+        q = urllib.parse.urlencode({
+            "table": str(args.get("table") or ""),
+            "page": max(1, int(args.get("page", 1) or 1)),
+            "page_size": max(1, min(25, int(args.get("page_size", 15) or 15))),
+            "search": str(args.get("search") or ""),
+            "sort": str(args.get("sort") or ""),
+            "dir": "desc" if str(args.get("dir") or "").lower() == "desc" else "asc",
+        })
+        res = _http_json(f"{DB_EXPLORER_URL}/api/db/{db_id}/browse?{q}", headers=sso_hdrs)
     elif tool_name == "db_query_readonly":
         db_id = urllib.parse.quote(str(args.get("db_id", "")))
         req = urllib.request.Request(
@@ -2388,32 +4361,409 @@ def execute_tool(
         }
     elif tool_name == "incidents_list":
         data = _http_json(f"{INCIDENTS_URL}/api/incidents", headers=sso_hdrs)
-        incs = data.get("incidents", [])
-        sf = (args.get("status") or "").lower().strip()
+        incs = data.get("incidents") or []
+        by_status: Dict[str, int] = {}
+        by_status_raw: Dict[str, int] = {}
+        by_severity: Dict[str, int] = {}
+        for it in incs:
+            st = (it.get("status") or "unknown").lower()
+            by_status[st] = by_status.get(st, 0) + 1
+            sr = str(it.get("status_raw") or "Unknown")
+            by_status_raw[sr] = by_status_raw.get(sr, 0) + 1
+            sv = str(it.get("severity") or "Unknown")
+            by_severity[sv] = by_severity.get(sv, 0) + 1
+        sf = str(args.get("status") or "").lower().strip()
+        sevf = str(args.get("severity") or "").lower().strip()
+        qf = str(args.get("query") or "").lower().strip()
+        matched = incs
         if sf:
-            incs = [i for i in incs if (i.get("status") or "").lower() == sf]
-        res = {"summary": data.get("summary"), "incidents": incs[:20]}
+            if sf == "open":
+                matched = [i for i in matched if (i.get("status") or "").lower() != "resolved"]
+            else:
+                matched = [
+                    i for i in matched
+                    if (i.get("status") or "").lower() == sf or (i.get("status_raw") or "").lower() == sf
+                ]
+        if sevf:
+            matched = [
+                i for i in matched
+                if (i.get("severity") or "").lower() == sevf or (i.get("severity_raw") or "").lower() == sevf
+            ]
+        if qf:
+            q_matched = []
+            for i in matched:
+                owner = i.get("owner")
+                owner_name = owner.get("full_name") if isinstance(owner, dict) else owner
+                hay = " ".join(str(x or "") for x in (
+                    i.get("id"), i.get("slug"), i.get("title"), i.get("summary_preview"),
+                    i.get("primary_issue"), owner_name, i.get("owner_raw"),
+                )).lower()
+                if qf in hay:
+                    q_matched.append(i)
+            matched = q_matched
+        lim = max(1, min(50, int(args.get("limit", 20) or 20)))
+        projected: List[Dict[str, Any]] = []
+        for i in matched[:lim]:
+            owner = i.get("owner")
+            owner_name = (owner.get("full_name") if isinstance(owner, dict) else owner) or i.get("owner_raw")
+            projected.append({
+                "id": i.get("id") or i.get("slug"),
+                "title": i.get("title"),
+                "severity": i.get("severity"),
+                "status": i.get("status"),
+                "status_raw": i.get("status_raw"),
+                "detected": i.get("detected"),
+                "resolved": i.get("resolved"),
+                "owner": owner_name,
+                "primary_issue": i.get("primary_issue"),
+                "summary": _clip_text(i.get("summary_preview") or i.get("summary") or "", 220),
+                "is_drill": i.get("is_drill"),
+            })
+        res = {
+            "total": len(incs),
+            "matched": len(matched),
+            "counts": {
+                "by_status": by_status,
+                "by_status_raw": by_status_raw,
+                "by_severity": by_severity,
+                "stats": data.get("stats"),
+            },
+            "filters": {"status": sf, "severity": sevf, "query": qf},
+            "incidents": projected,
+            "omitted": max(0, len(matched) - len(projected)),
+        }
+    elif tool_name == "incidents_get":
+        ident = str(args.get("id") or args.get("slug") or "").strip()
+        if not ident:
+            raise RuntimeError("incidents_get requires `id` (e.g. INC-2026-12-16-02)")
+        slug = os.path.basename(ident)
+        if not re.match(r"^[A-Za-z0-9_.-]+$", slug):
+            raise RuntimeError("Invalid incident id")
+        data = _http_json(f"{INCIDENTS_URL}/api/incidents/{urllib.parse.quote(slug)}", headers=sso_hdrs)
+        owner = data.get("owner")
+        owner_name = (owner.get("full_name") if isinstance(owner, dict) else owner) or data.get("owner_raw")
+        rel_alerts = data.get("related_alerts") if isinstance(data.get("related_alerts"), list) else []
+        issues_c = []
+        for it in (data.get("issues") or [])[:10]:
+            if isinstance(it, dict):
+                issues_c.append({
+                    "identifier": it.get("identifier"),
+                    "title": it.get("title"),
+                    "status": it.get("status"),
+                })
+        res = {
+            "id": data.get("id") or slug,
+            "title": data.get("title"),
+            "severity": data.get("severity"),
+            "status": data.get("status"),
+            "status_raw": data.get("status_raw"),
+            "detected": data.get("detected"),
+            "resolved": data.get("resolved"),
+            "owner": owner_name,
+            "primary_issue": data.get("primary_issue"),
+            "issues": issues_c,
+            "summary": data.get("summary"),
+            "impact": data.get("impact"),
+            "evidence": data.get("evidence"),
+            "root_cause": data.get("root_cause"),
+            "remediation": data.get("remediation"),
+            "addenda_count": data.get("addenda_count"),
+            "related_alerts_count": len(rel_alerts),
+        }
+        if bool(args.get("include_markdown")):
+            res["raw_markdown"] = data.get("raw_markdown") or ""
+    elif tool_name == "alerts_list":
+        data = _http_json(f"{INCIDENTS_URL}/api/alerts", headers=sso_hdrs)
+        all_alerts = data.get("alerts") or []
+        qf = str(args.get("query") or "").lower().strip()
+        sf = str(args.get("status") or "").lower().strip()
+        lim = max(1, min(40, int(args.get("limit", 20) or 20)))
+        matched = []
+        for a in all_alerts:
+            if sf and sf not in str(a.get("status") or a.get("state") or "").lower():
+                continue
+            if qf and qf not in json.dumps(a, default=str).lower():
+                continue
+            matched.append({
+                "ts": a.get("ts") or a.get("time") or a.get("created_at"),
+                "source": a.get("source"),
+                "target": a.get("target") or a.get("monitor") or a.get("name"),
+                "status": a.get("status") or a.get("state"),
+                "severity": a.get("severity"),
+                "issue_ident": a.get("issue_ident"),
+                "msg": _clip_text(a.get("msg") or a.get("message") or a.get("info") or "", 180),
+            })
+        res = {"total": len(all_alerts), "matched": len(matched), "alerts": matched[:lim], "omitted": max(0, len(matched) - lim)}
+    elif tool_name == "monitoring_status_summary":
+        sp = _http_json(f"{KUMA_URL}/api/status-page/default", timeout=8)
+        hb = _http_json(f"{KUMA_URL}/api/status-page/heartbeat/default", timeout=8)
+        hmap = hb.get("heartbeatList") or {}
+        only_down = bool(args.get("only_down", False))
+        qf = str(args.get("query") or "").lower().strip()
+        up_n = down_n = other_n = 0
+        items = []
+        for g in sp.get("publicGroupList") or []:
+            gname = g.get("name") or ""
+            for m in g.get("monitorList") or []:
+                mid = str(m.get("id"))
+                beats = hmap.get(mid) or []
+                last = beats[-1] if beats else {}
+                st_code = last.get("status")
+                st_lbl = "up" if st_code == 1 else ("down" if st_code == 0 else ("pending" if st_code == 2 else "unknown"))
+                if st_lbl == "up":
+                    up_n += 1
+                elif st_lbl == "down":
+                    down_n += 1
+                else:
+                    other_n += 1
+                if only_down and st_lbl == "up":
+                    continue
+                mname = m.get("name") or ""
+                if qf and qf not in f"{mname} {gname}".lower():
+                    continue
+                items.append({"group": gname, "name": mname, "status": st_lbl, "ping_ms": last.get("ping"), "time": last.get("time"), "msg": _clip_text(last.get("msg") or "", 120)})
+        res = {"summary": {"total": up_n + down_n + other_n, "up": up_n, "down": down_n, "pending_or_other": other_n}, "monitors": items[:60]}
+    elif tool_name == "monitoring_alarms":
+        data = _http_json(f"{NETDATA_URL}/api/v1/alarms?active=true", timeout=8)
+        sev_f = str(args.get("severity") or "").upper().strip()
+        al_out = []
+        for k, v in (data.get("alarms") or {}).items():
+            st = str(v.get("status") or "").upper()
+            if sev_f and st != sev_f:
+                continue
+            al_out.append({"id": k, "status": st, "chart": v.get("chart"), "value": v.get("value_string"), "info": _clip_text(v.get("info") or "", 160)})
+        res = {"hostname": data.get("hostname"), "active_count": len(al_out), "alarms": al_out[:40]}
+    elif tool_name == "repos_list":
+        out_r = []
+        for rid, cfg_r in FIRM_REPOS.items():
+            rp = cfg_r["path"]
+            exists = os.path.isdir(rp)
+            branch = ""
+            if exists:
+                try:
+                    p = subprocess.run(["git", "-C", rp, "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True, timeout=3)
+                    branch = p.stdout.strip() if p.returncode == 0 else ""
+                except Exception:
+                    pass
+            out_r.append({"id": rid, "name": cfg_r["name"], "category": cfg_r["category"], "node": cfg_r["node"], "available": exists, "branch": branch})
+        res = {"count": len(out_r), "repos": out_r}
+    elif tool_name == "repo_search":
+        q = str(args.get("query") or "").strip()
+        if not q:
+            raise RuntimeError("repo_search requires `query`")
+        rid_f = str(args.get("repo_id") or "").strip()
+        targets = {rid_f: FIRM_REPOS[rid_f]} if rid_f and rid_f in FIRM_REPOS else (FIRM_REPOS if not rid_f else {})
+        if not targets:
+            raise RuntimeError(f"Unknown repo_id '{rid_f}'")
+        lim = max(1, min(50, int(args.get("max_matches", 25) or 25)))
+        hits: List[Dict[str, Any]] = []
+        for rid, cfg_r in targets.items():
+            rp = cfg_r["path"]
+            if not os.path.isdir(rp) or len(hits) >= lim:
+                continue
+            try:
+                proc = subprocess.run(
+                    ["git", "-C", rp, "grep", "-n", "-I", "-i", "-F", "--max-count=5", "--", q],
+                    capture_output=True, text=True, timeout=5,
+                )
+                for ln in (proc.stdout or "").splitlines():
+                    parts = ln.split(":", 2)
+                    if len(parts) < 3:
+                        continue
+                    rel_f, lno, txt = parts
+                    if _SECRET_FILE_RE.search(rel_f):
+                        continue
+                    hits.append({"repo": rid, "path": rel_f, "line": int(lno) if lno.isdigit() else lno, "text": _clip_text(txt.strip(), 200)})
+                    if len(hits) >= lim:
+                        break
+            except Exception:
+                continue
+        res = {"query": q, "count": len(hits), "truncated": len(hits) >= lim, "matches": hits}
+    elif tool_name == "repo_read_file":
+        rid = str(args.get("repo_id") or "").strip()
+        rel_f = str(args.get("path") or "").strip().lstrip("/")
+        if rid not in FIRM_REPOS:
+            raise RuntimeError(f"Unknown repo_id '{rid}'")
+        if not rel_f or ".." in rel_f.split("/") or _SECRET_FILE_RE.search(rel_f):
+            raise RuntimeError("Access to requested path is blocked")
+        rp = os.path.realpath(FIRM_REPOS[rid]["path"])
+        full_p = os.path.realpath(os.path.join(rp, rel_f))
+        if not full_p.startswith(rp + os.sep) or not os.path.isfile(full_p):
+            raise RuntimeError("File not found in repository")
+        if os.path.getsize(full_p) > 2 * 1024 * 1024:
+            raise RuntimeError("File > 2 MiB")
+        lines = open(full_p, "r", encoding="utf-8", errors="replace").read().splitlines()
+        sl = max(1, int(args.get("start_line", 1) or 1))
+        el = min(len(lines), int(args.get("end_line", sl + 119) or (sl + 119)))
+        mc = max(300, min(16000, int(args.get("max_chars", 6000) or 6000)))
+        sliced = "\n".join(f"{idx}: {lines[idx - 1]}" for idx in range(sl, el + 1))
+        res = {"repo": rid, "path": rel_f, "total_lines": len(lines), "start_line": sl, "end_line": el, "truncated": len(sliced) > mc or el < len(lines), "content": sliced[:mc]}
+    elif tool_name == "repo_recent_commits":
+        rid = str(args.get("repo_id") or "").strip()
+        if rid not in FIRM_REPOS:
+            raise RuntimeError(f"Unknown repo_id '{rid}'")
+        rp = FIRM_REPOS[rid]["path"]
+        lim = max(1, min(30, int(args.get("limit", 15) or 15)))
+        cmd = ["git", "-C", rp, "log", f"-n{lim}", "--pretty=format:%h|%ai|%an|%s"]
+        if args.get("author"):
+            cmd.append(f"--author={str(args['author'])}")
+        if args.get("path"):
+            p_f = str(args["path"]).strip().lstrip("/")
+            if ".." not in p_f.split("/"):
+                cmd.extend(["--", p_f])
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        commits = []
+        for ln in (proc.stdout or "").splitlines():
+            p = ln.split("|", 3)
+            if len(p) == 4:
+                commits.append({"hash": p[0], "date": p[1][:19], "author": p[2], "subject": _clip_text(p[3], 140)})
+        res = {"repo": rid, "count": len(commits), "commits": commits}
+    elif tool_name == "audit_query":
+        if not user.get("is_admin"):
+            raise PermissionError("audit_query is restricted to administrators")
+        clauses: List[str] = []
+        params: List[Any] = []
+        if args.get("actor"):
+            clauses.append("actor = ?")
+            params.append(str(args["actor"]).strip())
+        if args.get("action"):
+            clauses.append("action_type = ?")
+            params.append(str(args["action"]).strip())
+        if args.get("status"):
+            clauses.append("status = ?")
+            params.append(str(args["status"]).strip())
+        if args.get("query"):
+            clauses.append("(summary LIKE ? OR details LIKE ? OR tool_name LIKE ?)")
+            like = f"%{str(args['query']).strip()}%"
+            params.extend([like, like, like])
+        sh = int(args.get("since_hours", 24) or 0)
+        if sh > 0:
+            cutoff = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=min(720, sh))).isoformat()
+            clauses.append("ts >= ?")
+            params.append(cutoff)
+        lim = max(1, min(40, int(args.get("limit", 20) or 20)))
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        with DB_LOCK:
+            conn = db_conn()
+            rows = conn.execute(
+                f"SELECT ts, actor, action_type, tool_name, status, duration_ms, summary FROM audit_logs {where} ORDER BY ts DESC LIMIT ?",
+                (*params, lim),
+            ).fetchall()
+            conn.close()
+        res = {"count": len(rows), "events": [dict(r) for r in rows]}
+    elif tool_name == "docs_list":
+        p = urllib.parse.quote(str(args.get("path") or ""))
+        data = _http_json(f"{BROWSER_GATEWAY_URL}/api/docs?path={p}", timeout=10)
+        if data.get("type") == "file":
+            res = {"type": "file", "path": data.get("path"), "size": data.get("size")}
+        else:
+            entries = data.get("entries") or []
+            res = {
+                "type": "dir",
+                "path": data.get("path") or "",
+                "count": len(entries),
+                "entries": [
+                    {
+                        "name": e.get("name"),
+                        "type": e.get("type"),
+                        "path": e.get("path"),
+                        **({"size": e.get("size")} if e.get("type") == "file" else {}),
+                    }
+                    for e in entries[:200]
+                ],
+            }
     elif tool_name == "docs_search":
         q = urllib.parse.quote(str(args.get("query", "")))
-        res = _http_json(f"{BROWSER_GATEWAY_URL}/api/docs/search?q={q}")
+        data = _http_json(f"{BROWSER_GATEWAY_URL}/api/docs/search?q={q}")
+        max_files = max(1, min(20, int(args.get("max_files", 8) or 8)))
+        mpf = max(1, min(5, int(args.get("matches_per_file", 2) or 2)))
+        all_res = data.get("results") or []
+        compact_res = []
+        for r in all_res[:max_files]:
+            compact_res.append({
+                "path": r.get("path"),
+                "matches": [
+                    {"line": m.get("line"), "text": _clip_text(m.get("text", ""), 240)}
+                    for m in (r.get("matches") or [])[:mpf]
+                ],
+            })
+        total_files = int(data.get("count") or len(all_res))
+        res = {
+            "query": data.get("query") or args.get("query", ""),
+            "total_files": total_files,
+            "results": compact_res,
+        }
+        if total_files > len(compact_res):
+            res["note"] = f"Showing top {len(compact_res)} of {total_files} matching files; narrow the query or raise max_files."
     elif tool_name == "docs_read":
         p = urllib.parse.quote(str(args.get("path", "")))
+        mc = max(500, min(20000, int(args.get("max_chars", 6000) or 6000)))
         req = urllib.request.Request(f"{BROWSER_GATEWAY_URL}/api/docs/read?path={p}")
         with urllib.request.urlopen(req, timeout=10) as r:
-            res = {"path": args.get("path", ""), "content": r.read().decode("utf-8", errors="replace")[:9000]}
+            raw_doc = r.read().decode("utf-8", errors="replace")
+        sl = int(args.get("start_line", 0) or 0)
+        el = int(args.get("end_line", 0) or 0)
+        off = max(0, int(args.get("offset", 0) or 0))
+        if sl or el:
+            all_lines = raw_doc.splitlines()
+            s_i = max(1, sl or 1)
+            e_i = min(len(all_lines), el or (s_i + 199))
+            sliced = "\n".join(all_lines[s_i - 1:e_i])
+            res = {"path": args.get("path", ""), "total_lines": len(all_lines), "start_line": s_i, "end_line": e_i, "truncated": len(sliced) > mc or e_i < len(all_lines), "content": sliced[:mc]}
+        else:
+            chunk = raw_doc[off:off + mc]
+            res = {"path": args.get("path", ""), "chars": len(raw_doc), "offset": off, "truncated": (off + mc) < len(raw_doc), "content": chunk}
     elif tool_name == "web_search":
         q = urllib.parse.quote(str(args.get("query", "")))
-        cnt = int(args.get("count", 5))
-        res = _http_json(f"{BROWSER_GATEWAY_URL}/api/search?q={q}&count={cnt}", headers=sso_hdrs, timeout=20)
+        cnt = max(1, min(10, int(args.get("count", 5) or 5)))
+        need_c = "true" if bool(args.get("need_content", False)) else "false"
+        snip_mc = max(120, min(1200, int(args.get("max_snippet_chars", 320) or 320)))
+        raw_ws = _http_json(f"{BROWSER_GATEWAY_URL}/api/search?q={q}&count={cnt}&need_content={need_c}", headers=sso_hdrs, timeout=20)
+        raw_items = raw_ws.get("results") or raw_ws.get("data") or raw_ws.get("items") or []
+        if isinstance(raw_items, list) and raw_items:
+            norm = []
+            for it in raw_items[:cnt]:
+                if not isinstance(it, dict):
+                    continue
+                snip = it.get("snippet") or it.get("summary") or it.get("content") or it.get("description") or ""
+                norm.append({
+                    "title": _clip_text(it.get("title") or "", 140),
+                    "url": it.get("url") or it.get("link") or "",
+                    "snippet": _clip_text(snip, snip_mc),
+                    **({"site": it.get("site_name") or it.get("site")} if (it.get("site_name") or it.get("site")) else {}),
+                    **({"date": it.get("date") or it.get("published_at")} if (it.get("date") or it.get("published_at")) else {}),
+                })
+            res = {"query": args.get("query", ""), "count": len(norm), "results": norm}
+        else:
+            res = raw_ws
     elif tool_name == "web_fetch":
+        url_val = str(args.get("url", "")).strip()
+        if not url_val.startswith(("http://", "https://")):
+            raise RuntimeError("web_fetch requires an http:// or https:// URL")
+        mc = max(400, min(16000, int(args.get("max_chars", 5000) or 5000)))
+        off = max(0, int(args.get("offset", 0) or 0))
+        fq = str(args.get("query") or "").strip().lower()
         req = urllib.request.Request(
             f"{BROWSER_GATEWAY_URL}/api/fetch",
-            data=json.dumps({"url": args.get("url", "")}).encode("utf-8"),
+            data=json.dumps({"url": url_val}).encode("utf-8"),
             headers={**sso_hdrs, "Content-Type": "application/json"},
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=25) as resp:
-            res = json.loads(resp.read().decode("utf-8"))
+            raw_f = json.loads(resp.read().decode("utf-8"))
+        content = raw_f.get("content") or raw_f.get("markdown") or raw_f.get("text") or ""
+        if isinstance(content, str) and content:
+            if fq:
+                kws = [k for k in re.split(r"\s+", fq) if len(k) >= 2]
+                paras = [p.strip() for p in re.split(r"\n{2,}", content) if p.strip()]
+                matched_p = [p for p in paras if any(k in p.lower() for k in kws)]
+                focused = "\n\n".join(matched_p) if matched_p else content
+                res = {"url": url_val, "title": raw_f.get("title"), "focus_query": fq, "matched_paragraphs": len(matched_p), "total_chars": len(content), "truncated": len(focused) > mc, "content": focused[:mc]}
+            else:
+                chunk = content[off:off + mc]
+                res = {"url": url_val, "title": raw_f.get("title"), "total_chars": len(content), "offset": off, "truncated": (off + mc) < len(content), "content": chunk}
+        else:
+            res = raw_f
     elif tool_name.startswith("mcp_"):
         with DB_LOCK:
             conn = db_conn()
@@ -2459,22 +4809,58 @@ def execute_tool(
 
 
 def _friendly_tool_label(name: str, args: Dict[str, Any]) -> str:
+    seqs_val = args.get("seqs")
+    if isinstance(seqs_val, list):
+        n_batch = len(seqs_val)
+    else:
+        n_batch = len([x for x in re.split(r"[,\s]+", str(seqs_val or "")) if x])
     m = {
+        "update_plan": "Updating task plan",
+        "mail_list_folders": "Listing mailbox folders",
         "mail_list_messages": "Checking unread mail & inbox" if args.get("unread_only") else "Scanning mailbox folder",
+        "mail_read_messages": f"Reading {n_batch} email(s) in batch",
         "mail_read_message": f"Reading email #{args.get('seq', '')}".strip(),
         "mail_create_draft": f"Drafting email to {args.get('to', 'recipient')}",
         "workspace_list_files": f"Listing files in {args.get('path', '/config')}",
+        "workspace_search_files": f"Searching workspace for '{args.get('query') or args.get('ext') or '*'}'",
+        "workspace_grep": f"Searching text '{args.get('pattern', '')}' in workspace",
         "workspace_read_file": f"Reading {args.get('path', 'workspace file')}",
         "workspace_write_file": f"Writing {args.get('path', 'workspace file')}",
         "workspace_exec": f"Running command in ff workspace",
+        "browser_status": "Checking live browser status",
+        "browser_sync_profile": "Syncing active Firefox profile & sessions",
+        "browser_open": f"Opening {args.get('url', 'page')} in browser",
+        "browser_snapshot": "Inspecting current browser page",
+        "browser_click": f"Clicking '{args.get('target', '')}' in browser",
+        "browser_fill": f"Filling '{args.get('target', '')}' in browser",
+        "browser_press": f"Pressing {args.get('key', 'key')} in browser",
+        "browser_scroll": f"Scrolling {args.get('direction', 'down')} in browser",
+        "browser_tabs": f"Managing browser tabs ({args.get('action', 'list')})",
+        "browser_eval": "Running JS in browser page",
+        "browser_close": "Closing automated browser session",
+        "directory_search_people": f"Searching directory for '{args.get('query', '') or 'people'}'",
         "paperclip_list_issues": "Inspecting Paperclip issues",
+        "paperclip_get_issue": f"Reading issue {args.get('id', '')}",
         "paperclip_list_agents": "Checking Paperclip agents status",
         "jobs_list_status": "Checking scheduled jobs & timers",
         "jobs_read_logs": f"Reading logs for {args.get('unit', 'service')}",
         "db_list_catalog": "Listing autodiscovered databases",
+        "db_overview": f"Inspecting DB overview for {args.get('db_id', '')}",
+        "db_list_objects": f"Listing objects in {args.get('db_id', '')}",
+        "db_browse_table": f"Browsing table {args.get('table', '')} in {args.get('db_id', '')}",
         "db_query_readonly": f"Running read-only query on {args.get('db_id', 'database')}",
         "backups_summary": "Checking firm backups & vaults",
         "incidents_list": "Inspecting firm incidents",
+        "incidents_get": f"Reading incident {args.get('id') or args.get('slug', '')}",
+        "alerts_list": "Inspecting recent alerts",
+        "monitoring_status_summary": "Checking Uptime Kuma monitors",
+        "monitoring_alarms": "Checking Netdata alarms",
+        "repos_list": "Listing firm code repositories",
+        "repo_search": f"Searching repos for '{args.get('query', '')}'",
+        "repo_read_file": f"Reading {args.get('repo_id', '')}:{args.get('path', '')}",
+        "repo_recent_commits": f"Checking commits in {args.get('repo_id', '')}",
+        "audit_query": "Querying MyAI audit logs",
+        "docs_list": f"Listing docs {(args.get('path') or '/')}",
         "docs_search": f"Searching docs for '{args.get('query', '')}'",
         "docs_read": f"Reading doc {args.get('path', '')}",
         "web_search": f"Searching web for '{args.get('query', '')}'",
@@ -2487,7 +4873,557 @@ def _friendly_tool_label(name: str, args: Dict[str, Any]) -> str:
     return f"Running {name}"
 
 
-def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, model: str, context_hint: str = "", emit: Any = None, edit_message_id: str = "") -> Dict[str, Any]:
+def _resolve_ws_attachments(user_id: str, raw_attachments: Optional[List[Any]]) -> List[Dict[str, Any]]:
+    if not raw_attachments or not isinstance(raw_attachments, list):
+        return []
+    st = workspace_status(user_id)
+    vol_base = f"/var/lib/docker/volumes/{st['container']}-config/_data"
+    seen = set()
+    out: List[Dict[str, Any]] = []
+    for item in raw_attachments[:10]:
+        raw_p = item.get("path", "") if isinstance(item, dict) else str(item or "")
+        raw_p = raw_p.strip()
+        if not raw_p:
+            continue
+        sub = _safe_ws_relpath(raw_p)
+        if not sub:
+            continue
+        full_p = "/config/" + sub
+        if full_p in seen:
+            continue
+        seen.add(full_p)
+        kind, mime = _classify_ws_file(sub)
+        fname = posixpath.basename(sub)
+        size = 0
+        vol_file = os.path.join(vol_base, sub)
+        if os.path.isfile(vol_file):
+            try:
+                size = int(os.path.getsize(vol_file))
+            except Exception:
+                size = 0
+        elif isinstance(item, dict):
+            try:
+                size = int(item.get("size") or 0)
+            except Exception:
+                size = 0
+        out.append({
+            "path": full_p,
+            "name": fname,
+            "size": size,
+            "kind": kind,
+            "mime": mime,
+            "source": "workspace",
+        })
+    return out
+
+
+def _build_llm_user_content(user_id: str, user_text: str, attachments: List[Dict[str, Any]]) -> str:
+    if not attachments:
+        return user_text
+    st = workspace_status(user_id)
+    vol_base = f"/var/lib/docker/volumes/{st['container']}-config/_data"
+    blocks: List[str] = ["[Attached workspace files]"]
+    total_inline = 0
+    max_per_file = 24 * 1024
+    max_total = 48 * 1024
+    for att in attachments:
+        full_p = att["path"]
+        sub = _safe_ws_relpath(full_p)
+        kind = att.get("kind", "text")
+        size = int(att.get("size") or 0)
+        mime = att.get("mime", "")
+        header = f"- `{full_p}` ({kind}, {mime}, {size} bytes)"
+        inlined = False
+        if kind in ("text", "markdown") and total_inline < max_total:
+            vol_file = os.path.join(vol_base, sub) if sub else ""
+            if vol_file and os.path.isfile(vol_file) and size <= max_per_file:
+                try:
+                    raw_txt = open(vol_file, "r", encoding="utf-8", errors="replace").read()
+                    budget = max_total - total_inline
+                    if len(raw_txt) > budget:
+                        raw_txt = raw_txt[:budget] + "\n... [truncated]"
+                    total_inline += len(raw_txt)
+                    blocks.append(f"{header}\n```text\n{raw_txt}\n```")
+                    inlined = True
+                except Exception:
+                    pass
+        if not inlined:
+            blocks.append(f"{header} — inspect with `workspace_read_file` or `workspace_exec` if needed.")
+    att_section = "\n".join(blocks)
+    if user_text.strip():
+        return f"{att_section}\n\nUser request:\n{user_text.strip()}"
+    return f"{att_section}\n\nUser request:\nPlease review and summarize the attached workspace file(s)."
+
+
+def _make_search_snippet(text: str, q_terms: List[str], max_len: int = 190) -> str:
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not clean:
+        return ""
+    low = clean.lower()
+    pos = -1
+    for t in q_terms:
+        idx = low.find(t)
+        if idx != -1 and (pos == -1 or idx < pos):
+            pos = idx
+    if pos == -1:
+        return clean[:max_len] + ("…" if len(clean) > max_len else "")
+    start = max(0, pos - 55)
+    end = min(len(clean), start + max_len)
+    if end - start < max_len and start > 0:
+        start = max(0, end - max_len)
+    prefix = "…" if start > 0 else ""
+    suffix = "…" if end < len(clean) else ""
+    return prefix + clean[start:end] + suffix
+
+
+def _query_terms(q: str) -> List[str]:
+    stop = {"the", "and", "for", "that", "this", "with", "from", "what", "where", "when", "which", "about", "into", "have", "had", "was", "were", "did", "can", "you", "my", "our", "in", "on", "of", "to", "a", "an", "is", "it", "me"}
+    raw = [t.lower() for t in re.findall(r"[A-Za-z0-9_./-]{2,}", q or "")]
+    filtered = [t for t in raw if t not in stop]
+    return filtered or raw
+
+
+def global_search_items(user_id: str, query: str = "", kind: str = "all", limit: int = 30) -> Dict[str, Any]:
+    q = (query or "").strip()
+    qlow = q.lower()
+    terms = _query_terms(q)
+    kf = (kind or "all").strip().lower()
+    lim = max(5, min(60, int(limit or 30)))
+
+    chats_out: List[Tuple[int, str, Dict[str, Any]]] = []
+    atts_out: List[Tuple[int, str, Dict[str, Any]]] = []
+    arts_out: List[Tuple[int, str, Dict[str, Any]]] = []
+    files_out: List[Tuple[int, str, Dict[str, Any]]] = []
+
+    with DB_LOCK:
+        conn = db_conn()
+        srows = conn.execute(
+            "SELECT id, title, model, updated_at FROM sessions WHERE user_id=? ORDER BY updated_at DESC LIMIT 120",
+            (user_id,),
+        ).fetchall()
+        smap = {r["id"]: dict(r) for r in srows}
+        mrows = conn.execute(
+            """
+            SELECT m.id, m.session_id, m.role, m.content, m.attachments_json, m.artifacts_json, m.created_at
+            FROM messages m
+            JOIN sessions s ON s.id = m.session_id
+            WHERE s.user_id = ?
+            ORDER BY m.created_at DESC
+            LIMIT 1200
+            """,
+            (user_id,),
+        ).fetchall()
+        conn.close()
+
+    # Track best match per session for chats
+    best_chat: Dict[str, Tuple[int, str, Dict[str, Any]]] = {}
+    if not qlow:
+        for sr in srows[:10]:
+            best_chat[sr["id"]] = (1, sr["updated_at"] or "", {
+                "kind": "chats",
+                "id": f"chat:{sr['id']}",
+                "session_id": sr["id"],
+                "session_title": sr["title"],
+                "message_id": "",
+                "title": sr["title"] or "Untitled Chat",
+                "subtitle": f"Conversation · {(sr['updated_at'] or '')[:10]}",
+                "snippet": "",
+                "ts": sr["updated_at"] or "",
+            })
+    else:
+        for sr in srows:
+            title = sr["title"] or ""
+            tl = title.lower()
+            score = 0
+            if qlow in tl:
+                score = 100
+            else:
+                hits = sum(1 for t in terms if t in tl)
+                if hits:
+                    score = hits * 30
+            if score > 0:
+                best_chat[sr["id"]] = (score, sr["updated_at"] or "", {
+                    "kind": "chats",
+                    "id": f"chat:{sr['id']}",
+                    "session_id": sr["id"],
+                    "session_title": title,
+                    "message_id": "",
+                    "title": title or "Untitled Chat",
+                    "subtitle": f"Conversation · {(sr['updated_at'] or '')[:10]}",
+                    "snippet": "",
+                    "ts": sr["updated_at"] or "",
+                })
+
+    seen_att = set()
+    seen_art = set()
+    for mr in mrows:
+        sid = mr["session_id"]
+        sr = smap.get(sid)
+        if not sr:
+            continue
+        stitle = sr.get("title") or "Untitled Chat"
+        content = str(mr["content"] or "")
+        clow = content.lower()
+        ts = mr["created_at"] or ""
+
+        # Message match for chats
+        if qlow:
+            score = 0
+            if qlow in clow:
+                score = 80
+            else:
+                hits = sum(1 for t in terms if t in clow)
+                if hits:
+                    score = hits * 18
+            if score > 0:
+                prev = best_chat.get(sid)
+                cand_snip = _make_search_snippet(content, terms or [qlow])
+                if not prev or score > prev[0] or (score == prev[0] and not prev[2].get("snippet")):
+                    best_chat[sid] = (score, ts, {
+                        "kind": "chats",
+                        "id": f"msg:{mr['id']}",
+                        "session_id": sid,
+                        "session_title": stitle,
+                        "message_id": mr["id"],
+                        "title": stitle,
+                        "subtitle": f"{'You' if mr['role'] == 'user' else 'MyAI'} · {ts[:10]}",
+                        "snippet": cand_snip,
+                        "ts": ts,
+                    })
+
+        # Attachments
+        try:
+            atts = json.loads(mr["attachments_json"] or "[]")
+        except Exception:
+            atts = []
+        for a in atts:
+            ap = str(a.get("path") or "")
+            an = str(a.get("name") or posixpath.basename(ap))
+            if not ap:
+                continue
+            key = (sid, ap)
+            if key in seen_att:
+                continue
+            hay = f"{an} {ap} {stitle}".lower()
+            sc = 1 if not qlow else (100 if qlow in an.lower() else (70 if qlow in ap.lower() else sum(20 for t in terms if t in hay)))
+            if sc > 0:
+                seen_att.add(key)
+                atts_out.append((sc, ts, {
+                    "kind": "attachments",
+                    "id": f"att:{mr['id']}:{ap}",
+                    "session_id": sid,
+                    "session_title": stitle,
+                    "message_id": mr["id"],
+                    "title": an,
+                    "subtitle": f"Attached in “{stitle}”",
+                    "snippet": ap,
+                    "path": ap,
+                    "name": an,
+                    "size": int(a.get("size") or 0),
+                    "file_kind": a.get("kind") or "",
+                    "mime": a.get("mime") or "",
+                    "ts": ts,
+                }))
+
+        # Artifacts
+        try:
+            arts = json.loads(mr["artifacts_json"] or "[]")
+        except Exception:
+            arts = []
+        for ar in arts:
+            ap = str(ar.get("path") or "")
+            if not ap:
+                continue
+            an = posixpath.basename(ap)
+            key = (sid, ap)
+            if key in seen_art:
+                continue
+            hay = f"{an} {ap} {stitle}".lower()
+            sc = 1 if not qlow else (100 if qlow in an.lower() else (70 if qlow in ap.lower() else sum(20 for t in terms if t in hay)))
+            if sc > 0:
+                seen_art.add(key)
+                arts_out.append((sc, ts, {
+                    "kind": "artifacts",
+                    "id": f"art:{mr['id']}:{ap}",
+                    "session_id": sid,
+                    "session_title": stitle,
+                    "message_id": mr["id"],
+                    "title": an,
+                    "subtitle": f"Generated in “{stitle}”",
+                    "snippet": ap,
+                    "path": ap,
+                    "name": an,
+                    "size": int(ar.get("bytes") or ar.get("size") or 0),
+                    "ts": ts,
+                }))
+
+    chats_out = list(best_chat.values())
+
+    # Workspace files
+    try:
+        ws_res = workspace_search_files(user_id, query=q, limit=20 if not qlow else 25, include_dirs=False)
+        for rank_i, f in enumerate(ws_res.get("results") or []):
+            sc = max(10, 95 - rank_i * 2) if qlow else (15 - min(10, rank_i))
+            files_out.append((sc, "", {
+                "kind": "files",
+                "id": f"file:{f['path']}",
+                "session_id": "",
+                "session_title": "",
+                "message_id": "",
+                "title": f["name"],
+                "subtitle": f"Workspace · {posixpath.dirname(f['path'])}",
+                "snippet": f["path"],
+                "path": f["path"],
+                "name": f["name"],
+                "size": int(f.get("size") or 0),
+                "file_kind": f.get("kind") or "",
+                "mime": f.get("mime") or "",
+                "ts": "",
+            }))
+    except Exception:
+        pass
+
+    chats_out.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    atts_out.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    arts_out.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    files_out.sort(key=lambda x: (x[0], x[1]), reverse=True)
+
+    counts = {
+        "chats": len(chats_out),
+        "files": len(files_out),
+        "attachments": len(atts_out),
+        "artifacts": len(arts_out),
+        "all": len(chats_out) + len(files_out) + len(atts_out) + len(arts_out),
+    }
+
+    if kf == "chats":
+        combined = chats_out[:lim]
+    elif kf == "files":
+        combined = files_out[:lim]
+    elif kf == "attachments":
+        combined = atts_out[:lim]
+    elif kf == "artifacts":
+        combined = arts_out[:lim]
+    else:
+        combined = (chats_out[:12] + atts_out[:8] + arts_out[:8] + files_out[:10])
+        combined.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        combined = combined[:lim]
+
+    return {"query": q, "kind": kf, "counts": counts, "items": [c[2] for c in combined]}
+
+
+def semantic_ai_search(user: Dict[str, Any], query: str) -> Dict[str, Any]:
+    q = (query or "").strip()
+    if not q:
+        raise RuntimeError("Search query is required")
+    uid = user["user"]
+    terms = _query_terms(q)
+
+    with DB_LOCK:
+        conn = db_conn()
+        srows = conn.execute(
+            "SELECT id, title, updated_at FROM sessions WHERE user_id=? ORDER BY updated_at DESC LIMIT 60",
+            (uid,),
+        ).fetchall()
+        mrows = conn.execute(
+            """
+            SELECT m.id, m.session_id, m.role, m.content, m.attachments_json, m.artifacts_json, m.created_at
+            FROM messages m
+            JOIN sessions s ON s.id = m.session_id
+            WHERE s.user_id = ?
+            ORDER BY m.created_at ASC
+            """,
+            (uid,),
+        ).fetchall()
+        conn.close()
+
+    sessions_meta: Dict[str, Dict[str, Any]] = {}
+    session_files: Dict[str, List[Dict[str, Any]]] = {}
+    session_msgs: Dict[str, List[Dict[str, Any]]] = {}
+    for sr in srows:
+        sessions_meta[sr["id"]] = dict(sr)
+        session_files[sr["id"]] = []
+        session_msgs[sr["id"]] = []
+
+    seen_sf: Dict[str, set] = {sid: set() for sid in sessions_meta}
+    for mr in mrows:
+        sid = mr["session_id"]
+        if sid not in sessions_meta:
+            continue
+        session_msgs[sid].append(dict(mr))
+        for col, ftype in (("attachments_json", "attachment"), ("artifacts_json", "artifact")):
+            try:
+                arr = json.loads(mr[col] or "[]")
+            except Exception:
+                arr = []
+            for item in arr:
+                ap = str(item.get("path") or "")
+                if not ap or ap in seen_sf[sid]:
+                    continue
+                seen_sf[sid].add(ap)
+                session_files[sid].append({
+                    "path": ap,
+                    "name": str(item.get("name") or posixpath.basename(ap)),
+                    "size": int(item.get("size") or item.get("bytes") or 0),
+                    "kind": item.get("kind") or "",
+                    "ref_type": ftype,
+                    "session_id": sid,
+                    "session_title": sessions_meta[sid].get("title") or "Chat",
+                    "message_id": mr["id"],
+                })
+
+    # Score sessions to pick the best context slice for semantic search (recency + term overlap)
+    scored_sids: List[Tuple[int, str, str]] = []
+    for sid, sm in sessions_meta.items():
+        hay = (sm.get("title") or "").lower() + " " + " ".join(m.get("content", "")[:400].lower() for m in session_msgs[sid][-12:]) + " " + " ".join(f["path"].lower() for f in session_files[sid])
+        hits = sum(2 if t in (sm.get("title") or "").lower() else 1 for t in terms if t in hay)
+        scored_sids.append((hits, sm.get("updated_at") or "", sid))
+    scored_sids.sort(reverse=True)
+    picked_sids = [x[2] for x in scored_sids[:28]]
+
+    # Build compact corpus for LLM semantic reasoning
+    corpus_parts: List[str] = []
+    corpus_chars = 0
+    for sid in picked_sids:
+        if corpus_chars > 18000:
+            break
+        sm = sessions_meta[sid]
+        msgs = session_msgs[sid]
+        files = session_files[sid]
+        file_str = ", ".join(f"{f['name']} ({f['ref_type']}: {f['path']})" for f in files[:8])
+        lines = [f"### CHAT {sid} | Title: {sm.get('title')} | Updated: {(sm.get('updated_at') or '')[:10]}"]
+        if file_str:
+            lines.append(f"Files: {file_str}")
+        # Include up to 6 most relevant/recent messages
+        ranked_msgs = []
+        for idx, m in enumerate(msgs):
+            cl = (m.get("content") or "").lower()
+            h = sum(1 for t in terms if t in cl)
+            ranked_msgs.append((h, idx, m))
+        ranked_msgs.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        chosen = sorted(ranked_msgs[:6], key=lambda x: x[1])
+        for _, _, m in chosen:
+            snip = _make_search_snippet(m.get("content") or "", terms, 240)
+            if snip:
+                lines.append(f"- [{m['id']}] {m['role']}: {snip}")
+        block = "\n".join(lines)
+        corpus_parts.append(block)
+        corpus_chars += len(block)
+
+    ws_hits = []
+    try:
+        ws_res = workspace_search_files(uid, query=" ".join(terms[:2]) if terms else q, limit=10, include_dirs=False)
+        ws_hits = ws_res.get("results") or []
+    except Exception:
+        pass
+    ws_str = "\n".join(f"- {w['path']} ({w.get('size', 0)} bytes)" for w in ws_hits[:10])
+
+    ai_parsed = None
+    used_mode = "semantic"
+    try:
+        sys_p = (
+            "You are MyAI Semantic Memory Search. Search ONLY the provided user conversations and workspace files "
+            "to find what the user is trying to remember, even if they forgot exact words. "
+            "Return STRICT JSON only (no markdown fences) with schema:\n"
+            '{"answer":"2-4 sentence crisp Markdown answer directly answering what they asked, naming exact chat titles and files","keywords":["kw1","kw2"],"matches":[{"session_id":"chat-...","message_id":"msg-...","reason":"why relevant","excerpt":"short verbatim snippet"}]}'
+            "\nOnly cite session_id and message_id values that appear verbatim in the corpus. Max 6 matches."
+        )
+        usr_p = f"User search query:\n{q}\n\nPast conversations:\n" + "\n\n".join(corpus_parts) + (f"\n\nWorkspace files matching terms:\n{ws_str}" if ws_str else "")
+        resp = gateway_request(
+            uid,
+            "/v1/chat/completions",
+            payload={
+                "model": "firm/fast",
+                "messages": [{"role": "system", "content": sys_p}, {"role": "user", "content": usr_p}],
+                "temperature": 0.1,
+                "max_tokens": 900,
+            },
+            timeout=25,
+            max_attempts=1,
+        )
+        raw_txt = (((resp.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+        raw_txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_txt, flags=re.I | re.S).strip()
+        jm = re.search(r"\{.*\}", raw_txt, re.S)
+        if jm:
+            ai_parsed = json.loads(jm.group(0))
+    except Exception:
+        ai_parsed = None
+
+    if not isinstance(ai_parsed, dict):
+        used_mode = "lexical_fallback"
+        fallback = global_search_items(uid, query=q, kind="chats", limit=6)
+        ai_parsed = {
+            "answer": f"Showing top matching conversations and referenced files for **“{q}”**." if fallback["items"] else f"No matching conversations or files found for **“{q}”**.",
+            "keywords": terms[:6],
+            "matches": [
+                {
+                    "session_id": it["session_id"],
+                    "message_id": it.get("message_id") or "",
+                    "reason": "Keyword match in conversation history",
+                    "excerpt": it.get("snippet") or it.get("title") or "",
+                }
+                for it in fallback["items"]
+            ],
+        }
+
+    # Verify every session_id belongs to this user and enrich with exact files & metadata
+    enriched_matches: List[Dict[str, Any]] = []
+    ref_files: List[Dict[str, Any]] = []
+    seen_rf = set()
+    seen_sids = set()
+    for mt in (ai_parsed.get("matches") or [])[:8]:
+        if not isinstance(mt, dict):
+            continue
+        sid = str(mt.get("session_id") or "").strip()
+        if sid not in sessions_meta or sid in seen_sids:
+            continue
+        seen_sids.add(sid)
+        sm = sessions_meta[sid]
+        sfiles = session_files.get(sid) or []
+        enriched_matches.append({
+            "session_id": sid,
+            "session_title": sm.get("title") or "Untitled Chat",
+            "updated_at": sm.get("updated_at") or "",
+            "message_id": str(mt.get("message_id") or ""),
+            "reason": str(mt.get("reason") or ""),
+            "excerpt": str(mt.get("excerpt") or ""),
+            "files": sfiles[:6],
+        })
+        for f in sfiles:
+            fk = (f["session_id"], f["path"])
+            if fk not in seen_rf:
+                seen_rf.add(fk)
+                ref_files.append(f)
+
+    # Also include directly matching workspace files in the right rail
+    for wf in ws_hits[:6]:
+        fk = ("workspace", wf["path"])
+        if fk not in seen_rf:
+            seen_rf.add(fk)
+            ref_files.append({
+                "path": wf["path"],
+                "name": wf["name"],
+                "size": int(wf.get("size") or 0),
+                "kind": wf.get("kind") or "",
+                "ref_type": "workspace",
+                "session_id": "",
+                "session_title": "Workspace",
+                "message_id": "",
+            })
+
+    kws = [str(k).strip() for k in (ai_parsed.get("keywords") or terms) if str(k).strip()][:8]
+    return {
+        "query": q,
+        "mode": used_mode,
+        "answer": str(ai_parsed.get("answer") or "").strip(),
+        "keywords": kws,
+        "matches": enriched_matches,
+        "referenced_files": ref_files[:16],
+        "chats_scanned": len(picked_sids),
+    }
+
+
+def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, model: str, context_hint: str = "", emit: Any = None, edit_message_id: str = "", attachments: Optional[List[Any]] = None) -> Dict[str, Any]:
     t0 = time.time()
     settings = get_user_settings(user)
     tools, allowed_map = build_tools_for_user(user, settings)
@@ -2505,10 +5441,12 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
     with DB_LOCK:
         conn = db_conn()
         hist = conn.execute(
-            "SELECT role, content FROM messages WHERE session_id=? ORDER BY created_at ASC LIMIT 24",
+            "SELECT role, content, attachments_json FROM messages WHERE session_id=? ORDER BY created_at ASC LIMIT 24",
             (session_id,),
         ).fetchall()
         conn.close()
+
+    resolved_attachments = _resolve_ws_attachments(user["user"], attachments)
 
     caps = user["capabilities"]
     enabled_caps = [k for k, v in caps.items() if v]
@@ -2520,10 +5458,19 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
         f"Runtime workspace: Docker container `ff-{user['user']}` under `/config`.\n\n"
         "Operating Rules:\n"
         "1. NEVER claim to inspect inbox, issues, jobs, databases, or workspace files without calling the appropriate tool first.\n"
-        "2. Whenever drafting, composing, writing, replying to, or sending an email, ALWAYS call `mail_create_draft` with clean Markdown in `body_markdown` (no raw `>` quote prefixes) so an interactive Email Preview & Send card renders inline — never output a raw text-only draft without calling `mail_create_draft`, and never claim it was sent. Keep accompanying chat text to 1-2 short sentences.\n"
+        "2. Whenever drafting, composing, writing, replying to, or sending an email, ALWAYS call `mail_create_draft` with clean Markdown in `body_markdown` (tables, headings, lists, links, images supported; no raw `>` quote prefixes for ordinary paragraphs) so an interactive Email Preview & Send card renders inline — never output a raw text-only draft without calling `mail_create_draft`, and never claim it was sent. Whenever the user asks to attach a workspace file/report/PDF/doc, pass its `/config/...` path(s) in `attachments` so the file is truly attached to the outgoing email. Keep accompanying chat text to 1-2 short sentences.\n"
         "3. Never fabricate command output or email content. Cite exact subjects, senders, file paths, or ticket IDs.\n"
         "4. When generating a report requested for the user's workspace, write it into `/config/reports/<slug>.md` with `workspace_write_file` and summarize it cleanly.\n"
+        "4b. Live Authenticated Browser: You can drive the user's real authenticated browser session via `browser_sync_profile` (safely copies cookies, localStorage & sessions from their active Firefox profile — never prints secret values), `browser_open`, `browser_snapshot` (compact text + numbered element refs `[e1]`, `[e2]`), `browser_click`, `browser_fill`, `browser_press`, `browser_scroll`, `browser_tabs`, `browser_eval`, and `browser_close`. If any browser tool returns `paused: true`, respect that immediately — the user took manual control; ask them to resume when ready.\n"
         "5. On-Demand Web Search: You ALWAYS have `web_search` and `web_fetch` (backed by the firm's internal DeepSeek Search API), even when the user does not press the Search toggle. Whenever a question involves current events, live versions, external APIs/documentation, pricing, news, or facts not present inside internal tools, proactively call `web_search` (and `web_fetch` if needed) on demand and cite your URLs.\n6. Presentation Quality: Format answers attractively with clear headings (`##`, `###`), crisp bullet or numbered lists, concise Markdown tables for comparisons/summaries, and callouts (`> [!NOTE]` / `> [!TIP]` / `> [!IMPORTANT]`) when highlighting critical insights. Never prefix regular paragraphs or letters with raw `>` blockquotes.\n\n7. Generative Interactive UI: Whenever helpful — such as visualizing stock/financial data (e.g. from Yahoo Finance MCP), metrics, KPI dashboards, interactive calculators, ROI/budget planners, or custom interactive forms — emit a self-contained HTML+CSS+JS snippet inside a fenced ```html-widget code block. Keep it 100% dependency-free (pure vanilla JS, interactive SVG/Canvas charts, crisp #2563eb slate-white styling, hover tooltips, sliders/inputs) so MyAI renders it live inline.\n"
+        "\nAgent Loop Rules (critical):\n"
+        "- Work in ONE continuous loop: call the tools you need, read the results, then either call the next needed tool or write the final answer. NEVER stop after a tool call without a final user-facing answer.\n"
+        "- After every tool result, briefly synthesize what it means for the task and take the next step.\n"
+        "- Do not repeat an identical tool call with the same arguments — reuse the result already in context. If a result says it was truncated, refine the call (filters/limit/narrower path) rather than repeating it identically.\n"
+        "- For multi-step work, call `update_plan` once early with <=5 concise steps, then update it as steps finish.\n"
+        "- Prefer batch/granular tools: `workspace_search_files` / `workspace_grep` / line-sliced `workspace_read_file`; `mail_list_messages` with `sender`/`since_days`/`unread_only` + `mail_read_messages`; `directory_search_people` before guessing email addresses; `paperclip_list_issues` filters + `paperclip_get_issue`; `db_overview` / `db_list_objects` / `db_browse_table`; `monitoring_status_summary` / `monitoring_alarms`; `alerts_list`; `incidents_list` + `incidents_get`; `repos_list` / `repo_search` / sliced `repo_read_file` / `repo_recent_commits`; `docs_search` + sliced `docs_read`; `web_search` (`need_content=false`) + focused `web_fetch` (`query`/`max_chars`/`offset`); `jobs_list_status` with `query`/`only_problems`.\n"
+        "- Tool results are intentionally compact and may be truncated to stay fast. Use additional filtered calls only when you need more detail.\n"
+        "- Effort budget: simple lookup 1-3 tool calls; typical task 3-6; complex analysis up to 10 (hard cap 12 steps). Tie off with your best complete answer from the evidence gathered before the cap.\n"
         + (f"\nUser Custom Instructions:\n{settings['custom_instructions']}\n" if settings.get("custom_instructions") else "")
         + (f"\nPage context hint: {context_hint}\n" if context_hint else "")
         + skill_block
@@ -2531,19 +5478,32 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
 
     msgs: List[Dict[str, Any]] = [{"role": "system", "content": sys_prompt}]
     for h in hist:
-        msgs.append({"role": h["role"], "content": h["content"]})
-    msgs.append({"role": "user", "content": user_text})
+        h_content = h["content"]
+        if h["role"] == "user":
+            try:
+                h_atts = json.loads(h["attachments_json"] or "[]")
+            except Exception:
+                h_atts = []
+            if h_atts:
+                paths_str = ", ".join(a.get("path", "") for a in h_atts if a.get("path"))
+                if paths_str:
+                    h_content = (f"[Attached workspace files: {paths_str}]\n\n" + h_content).strip()
+        msgs.append({"role": h["role"], "content": h_content})
+    llm_user_content = _build_llm_user_content(user["user"], user_text, resolved_attachments)
+    msgs.append({"role": "user", "content": llm_user_content})
 
     # Persist user message AND running assistant placeholder immediately so crashes/restarts never leave orphan bubbles
     uid_msg = "msg-" + uuid.uuid4().hex[:12]
     aid_msg = "msg-" + uuid.uuid4().hex[:12]
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
     now_a = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    att_json = json.dumps(resolved_attachments)
+    fallback_title = ("Review " + resolved_attachments[0]["name"]) if resolved_attachments else "Chat"
     with DB_LOCK:
         conn = db_conn()
         conn.execute(
-            "INSERT INTO messages (id, session_id, role, content, status, created_at) VALUES (?,?,?,?,?,?)",
-            (uid_msg, session_id, "user", user_text, "done", now),
+            "INSERT INTO messages (id, session_id, role, content, attachments_json, status, created_at) VALUES (?,?,?,?,?,?,?)",
+            (uid_msg, session_id, "user", user_text, att_json, "done", now),
         )
         conn.execute(
             "INSERT INTO messages (id, session_id, role, content, model, status, created_at) VALUES (?,?,?,?,?,?,?)",
@@ -2551,7 +5511,7 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
         )
         srow_t = conn.execute("SELECT title FROM sessions WHERE id=?", (session_id,)).fetchone()
         if srow_t and srow_t["title"] in ("New Chat", "MyAI Chat", ""):
-            new_title = re.sub(r"\s+", " ", user_text).strip()[:56] or "Chat"
+            new_title = re.sub(r"\s+", " ", user_text).strip()[:56] or fallback_title[:56]
             conn.execute("UPDATE sessions SET title=?, model=?, updated_at=? WHERE id=?", (new_title, model, now, session_id))
         else:
             conn.execute("UPDATE sessions SET model=?, updated_at=? WHERE id=?", (model, now, session_id))
@@ -2610,18 +5570,58 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
         emit("session", {"session_id": session_id})
 
     # --- Tool-loop budget controls (env-configurable) ----------------------------
-    # MYAI_MAX_TOOL_STEPS  : hard cap on the number of tool steps in one turn.
-    #                        0 (default) = NO CAP at all.
-    # MYAI_MAX_TURN_SECONDS: wall-clock safety net for the whole turn so a
-    #                        misbehaving model can't pin the worker forever.
-    #                        0 disables it. Default 600s.
-    # Whichever limit is tripped (or the process is stopped mid-way), we ALWAYS
-    # emit a best-effort PARTIAL answer built from the tool results collected so
-    # far — instead of a dead-end "show nothing" message.
-    max_tool_steps = int(os.getenv("MYAI_MAX_TOOL_STEPS", "0") or 0)      # 0 = unlimited
-    turn_wallclock_max = float(os.getenv("MYAI_MAX_TURN_SECONDS", "600") or 0)  # seconds; 0 = disabled
+    # MYAI_MAX_TOOL_STEPS      : hard cap on tool-loop model steps per turn.
+    #                            Default 12 (<=0 falls back to 12).
+    # MYAI_MAX_TURN_SECONDS    : wall-clock safety net for the whole turn.
+    #                            Default 600s; 0 disables it.
+    # MYAI_TOOL_RESULT_MAX_CHARS: max chars of valid JSON sent per tool result.
+    #                            Default 8000.
+    # If a limit is tripped we make one final tools-disabled synthesis call,
+    # then fall back to a deterministic tool-trace summary so the user always
+    # gets a useful, honest answer instead of a dead end.
+    max_tool_steps = int(os.getenv("MYAI_MAX_TOOL_STEPS", "12") or "12")
+    if max_tool_steps <= 0:
+        max_tool_steps = 12
+    turn_wallclock_max = float(os.getenv("MYAI_MAX_TURN_SECONDS", "600") or 0)
+    tool_result_max_chars = int(os.getenv("MYAI_TOOL_RESULT_MAX_CHARS", "8000") or "8000")
 
-    def _partial_turn(reason: str) -> str:
+    def _force_synthesis(instruction: str, max_tokens: int = 2048, timeout: int = 30, skip_primary: bool = False) -> str:
+        """One final tools-disabled model call to turn collected evidence into prose."""
+        nonlocal tot_in, tot_out, actual_provider, actual_model
+        primary = model or "firm/auto"
+        order = [CB_FALLBACK_MODEL, primary] if skip_primary else [primary, CB_FALLBACK_MODEL]
+        candidates: List[str] = []
+        for cand in order:
+            if cand and cand not in candidates:
+                candidates.append(cand)
+        syn_msgs = list(msgs) + [{"role": "user", "content": instruction}]
+        for cand in candidates:
+            payload: Dict[str, Any] = {
+                "model": cand,
+                "messages": syn_msgs,
+                "temperature": 0.2,
+                "max_tokens": max_tokens,
+            }
+            try:
+                resp = gateway_request(user["user"], "/v1/chat/completions", payload=payload, timeout=timeout, max_attempts=1)
+            except Exception:
+                continue
+            usage = resp.get("usage") or {}
+            tot_in += int(usage.get("prompt_tokens") or 0)
+            tot_out += int(usage.get("completion_tokens") or 0)
+            xgw = resp.get("x_firm_gateway") or {}
+            if xgw.get("provider"):
+                actual_provider = xgw["provider"]
+            if xgw.get("model") or cand != primary:
+                actual_model = xgw.get("model") or cand
+            choice = (resp.get("choices") or [{}])[0]
+            msg_obj = choice.get("message") or {}
+            text = _extract_content(msg_obj.get("content")).strip()
+            if text:
+                return text
+        return ""
+
+    def _partial_turn(reason: str, allow_synthesis: bool = True) -> str:
         """Build a best-effort PARTIAL answer when the tool loop was cut short."""
         n_ok = sum(1 for t in tool_trace if t.get("status") == "ok")
         n_bad = len(tool_trace) - n_ok
@@ -2636,38 +5636,21 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
             out.append("**Failures:**")
             for t in bad:
                 out.append(f"- `{t.get('name','')}`: {str(t.get('preview',''))[:240]}")
-        # Best-effort: ask the model to summarize what we already have, with NO
-        # tools attached so it MUST answer in text. Wrapped in try/except: on
-        # failure we fall back to the static trace summary below so a partial
-        # answer is ALWAYS produced, never an empty one.
-        try:
-            syn_msgs = list(msgs) + [{
-                "role": "user",
-                "content": (
-                    "The tool loop was cut short before finishing. Using ONLY the context above, "
-                    "write a clear, honest PARTIAL answer for the user: "
-                    "(1) State explicitly what was completed vs. what remains. "
-                    "(2) Summarize all key findings already gathered. "
-                    "(3) List the exact next steps to finish the task. "
-                    "Answer in text only. Do not call any tools."
-                ),
-            }]
-            syn_payload: Dict[str, Any] = {
-                "model": model or "firm/auto",
-                "messages": syn_msgs,
-                "temperature": 0.2,
-                "max_tokens": 2048,
-            }
-            syn_resp = gateway_request(user["user"], "/v1/chat/completions", payload=syn_payload, timeout=60)
-            syn_choice = (syn_resp.get("choices") or [{}])[0]
-            syn_text = (syn_choice.get("message") or {}).get("content") or ""
-            if syn_text.strip():
+        if allow_synthesis:
+            syn_text = _force_synthesis(
+                "The tool loop was cut short before finishing. Using ONLY the context and tool results above, "
+                "write a clear, honest PARTIAL answer for the user: "
+                "(1) State explicitly what was completed vs. what remains. "
+                "(2) Summarize all key findings already gathered. "
+                "(3) List the exact next steps to finish the task. "
+                "Answer in text only. Do not call any tools.",
+                max_tokens=2048, timeout=30,
+            )
+            if syn_text:
                 out.append("")
                 out.append("---")
-                out.append(syn_text.strip())
+                out.append(syn_text)
                 return "\n".join(out)
-        except Exception:
-            pass  # summarize call failed -> static trace summary below
         out.append("")
         out.append("**Tool trace (in order):**")
         if tool_trace:
@@ -2681,11 +5664,18 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
         return "\n".join(out)
 
     stopped_reason = ""
-    loop_hi = max_tool_steps if max_tool_steps > 0 else 10 ** 9
+    final_status = "done"
+    steps_used = 0
+    empty_retries = 0
+    consecutive_failure_steps = 0
+    readonly_call_cache: set = set()
+    loop_hi = max_tool_steps
+
     for step in range(loop_hi):
         if turn_wallclock_max > 0 and (time.time() - t0) > turn_wallclock_max:
             stopped_reason = f"wall-clock safety limit of {turn_wallclock_max:.0f}s"
             break
+        steps_used = step + 1
         if emit:
             emit("status", {"text": "Thinking & planning…" if step == 0 else f"Synthesizing step {step + 1}…"})
         payload: Dict[str, Any] = {
@@ -2699,13 +5689,35 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
             payload["tool_choice"] = "auto"
 
         try:
-            resp = gateway_request(user["user"], "/v1/chat/completions", payload=payload, timeout=30)
+            resp = gateway_request(user["user"], "/v1/chat/completions", payload=payload, timeout=30, max_attempts=2)
         except Exception as gw_exc:
+            err_txt = str(gw_exc)
             dur_err = round((time.time() - t0) * 1000, 1)
-            _sync_assistant_row("error", f"Request failed: {gw_exc}", dur_err)
-            record_audit(user, "CHAT_ERROR", str(gw_exc)[:180], status="error", session_id=session_id, model=actual_model, duration_ms=dur_err)
-            # Return graceful "service unavailable" JSON instead of raising
+            record_audit(user, "CHAT_ERROR", err_txt[:180], status="error", session_id=session_id, model=actual_model, duration_ms=dur_err)
+            if tool_trace:
+                # We already gathered evidence: finish from tool results instead of dropping the turn.
+                if emit:
+                    emit("status", {"text": "Model timed out after tool calls — finishing from collected results…"})
+                syn_ok = _force_synthesis(
+                    "The previous model call failed or timed out after these tool results were collected. "
+                    "Using ONLY the context and tool results above, write a complete, honest final answer to the user's request in text. "
+                    "Do not call any tools. If something could not be completed, say so briefly and summarize what you found.",
+                    max_tokens=2048, timeout=30, skip_primary=True,
+                )
+                if syn_ok:
+                    final_answer = syn_ok
+                    final_status = "done"
+                    record_audit(
+                        user, "CHAT_RECOVERED",
+                        "Synthesized final answer from tool results after gateway failure",
+                        status="warning", session_id=session_id, model=actual_model, details=err_txt[:200],
+                    )
+                else:
+                    final_answer = _partial_turn(f"AI gateway failed after tool calls: {err_txt}", allow_synthesis=False)
+                    final_status = "done"
+                break
             final_answer = "Service temporarily unavailable. The AI gateway could not be reached after retry attempts. Please try again in a moment."
+            final_status = "error"
             break
         usage = resp.get("usage") or {}
         tot_in += int(usage.get("prompt_tokens") or 0)
@@ -2719,83 +5731,193 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
         choice = (resp.get("choices") or [{}])[0]
         msg_obj = choice.get("message") or {}
         tcalls = msg_obj.get("tool_calls") or []
-        content = msg_obj.get("content") or ""
+        if not isinstance(tcalls, list):
+            tcalls = []
+        content = _extract_content(msg_obj.get("content"))
 
         if not tcalls:
-            final_answer = content or "(No response content)"
+            if content.strip():
+                final_answer = content.strip()
+                break
+            # Empty model reply: retry with a nudge, then force synthesis.
+            empty_retries += 1
+            if empty_retries <= 2:
+                if emit:
+                    emit("status", {"text": "Model returned an empty message — prompting it to continue…"})
+                nudge = "Your previous reply was empty. " + (
+                    "Synthesize a clear final answer from the tool results above, or call the next needed tool."
+                    if tool_trace else
+                    "Respond directly to the user's request, or call a tool if needed. Never return an empty message."
+                )
+                if msgs and msgs[-1].get("role") == "user":
+                    msgs[-1] = {"role": "user", "content": nudge}
+                else:
+                    msgs.append({"role": "user", "content": nudge})
+                continue
+            if tool_trace:
+                syn_ok = _force_synthesis(
+                    "Your recent replies were empty. Using ONLY the context and tool results above, write the final answer to the user's request in text. Do not call any tools.",
+                    max_tokens=2048, timeout=30, skip_primary=True,
+                )
+                if syn_ok:
+                    final_answer = syn_ok
+                    break
+                stopped_reason = "model returned empty responses"
+                break
+            final_answer = "I wasn't able to generate a response just now. Please try again or rephrase your request."
+            final_status = "error"
             break
 
-        msgs.append({"role": "assistant", "content": content or "", "tool_calls": tcalls})
+        empty_retries = 0
 
+        # Normalize tool calls so malformed entries become explicit tool errors.
+        norm_tcalls: List[Dict[str, Any]] = []
+        calls_parsed: List[Tuple[str, str, Dict[str, Any], Optional[str]]] = []
         for tc in tcalls:
+            if not isinstance(tc, dict):
+                continue
             fn = tc.get("function") or {}
-            tname = fn.get("name", "")
-            raw_args = fn.get("arguments") or "{}"
-            try:
-                parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
-            except Exception:
+            if not isinstance(fn, dict):
+                fn = {}
+            tname = str(fn.get("name") or "").strip()
+            raw_args = fn.get("arguments")
+            arg_err: Optional[str] = None
+            if isinstance(raw_args, dict):
+                parsed_args = raw_args
+                arg_str = json.dumps(raw_args, default=str)
+            elif raw_args is None or raw_args == "":
                 parsed_args = {}
+                arg_str = "{}"
+            elif isinstance(raw_args, str):
+                arg_str = raw_args
+                try:
+                    decoded = json.loads(raw_args)
+                    if isinstance(decoded, dict):
+                        parsed_args = decoded
+                    else:
+                        parsed_args = {}
+                        arg_err = "Tool arguments must be a JSON object"
+                except Exception as exc:
+                    parsed_args = {}
+                    arg_err = f"Invalid JSON arguments: {exc}"
+            else:
+                parsed_args = {}
+                arg_str = json.dumps(raw_args, default=str)
+                arg_err = "Tool arguments must be a JSON object"
+            tc_id = str(tc.get("id") or ("call_" + uuid.uuid4().hex[:10]))
+            norm_tcalls.append({"id": tc_id, "type": "function", "function": {"name": tname, "arguments": arg_str}})
+            calls_parsed.append((tc_id, tname, parsed_args, arg_err))
 
-            tc_id = tc.get("id") or uuid.uuid4().hex[:8]
-            tlabel = _friendly_tool_label(tname, parsed_args)
+        if not norm_tcalls:
+            empty_retries += 1
+            if empty_retries <= 2:
+                malformed_nudge = "Your tool call was malformed. Call the tool again with a valid JSON object matching its schema, or answer in text."
+                if msgs and msgs[-1].get("role") == "user":
+                    msgs[-1] = {"role": "user", "content": malformed_nudge}
+                else:
+                    msgs.append({"role": "user", "content": malformed_nudge})
+                continue
+            final_answer = "I couldn't complete that request because the model produced malformed tool calls. Please try rephrasing or retry."
+            final_status = "error"
+            break
+
+        msgs.append({"role": "assistant", "content": content or "", "tool_calls": norm_tcalls})
+
+        step_errors = 0
+        for tc_id, tname, parsed_args, arg_err in calls_parsed:
+            safe_args = parsed_args if isinstance(parsed_args, dict) else {}
+            tlabel = _friendly_tool_label(tname, safe_args)
             tplugin = allowed_map.get(tname, "core")
             if emit:
-                emit("tool_start", {"id": tc_id, "name": tname, "plugin": tplugin, "label": tlabel, "arguments": parsed_args})
+                emit("tool_start", {"id": tc_id, "name": tname, "plugin": tplugin, "label": tlabel, "arguments": safe_args})
             st_t = time.time()
             dcard = None
             art = None
-            try:
-                result_obj, dcard, art = execute_tool(user, settings, session_id, tname, parsed_args, allowed_map)
-                tstatus = "ok"
-                if dcard:
-                    draft_cards.append(dcard)
-                if art:
-                    artifacts.append(art)
-                result_str = json.dumps(result_obj, default=str)
-            except Exception as exc:
+            cached = False
+            if not tname or arg_err:
                 tstatus = "error"
-                result_obj = {"error": str(exc)}
-                result_str = json.dumps(result_obj)
+                result_obj = {"error": arg_err or "Missing tool name", "hint": "Call the tool again with a valid JSON object matching its schema."}
+                full_str = json.dumps(result_obj, default=str, ensure_ascii=False)
+                model_content = full_str
+            else:
+                cache_key = (tname, json.dumps(safe_args, sort_keys=True, default=str))
+                if tname in READONLY_TOOLS and cache_key in readonly_call_cache:
+                    cached = True
+                    tstatus = "ok"
+                    result_obj = {"cached": True, "note": "Duplicate call skipped — identical arguments were already executed earlier in this turn. Use the previous tool result above."}
+                    full_str = json.dumps(result_obj, default=str, ensure_ascii=False)
+                    model_content = full_str
+                else:
+                    try:
+                        result_obj, dcard, art = execute_tool(user, settings, session_id, tname, safe_args, allowed_map)
+                        tstatus = "ok"
+                        if dcard:
+                            draft_cards.append(dcard)
+                        if art:
+                            artifacts.append(art)
+                        full_str = json.dumps(result_obj, default=str, ensure_ascii=False)
+                        model_content = _fit_tool_result(result_obj, tool_result_max_chars)
+                        if tname in READONLY_TOOLS:
+                            readonly_call_cache.add(cache_key)
+                    except Exception as exc:
+                        tstatus = "error"
+                        result_obj = {"error": str(exc)}
+                        full_str = json.dumps(result_obj, default=str, ensure_ascii=False)
+                        model_content = full_str
             tdur = round((time.time() - st_t) * 1000, 1)
-
-            t_entry = {
+            if tstatus != "ok":
+                step_errors += 1
+            t_entry: Dict[str, Any] = {
                 "id": tc_id,
                 "name": tname,
                 "plugin": tplugin,
                 "label": tlabel,
-                "arguments": parsed_args,
+                "arguments": safe_args,
                 "status": tstatus,
                 "duration_ms": tdur,
-                "preview": result_str[:1800],
+                "preview": full_str[:1800],
             }
+            if cached:
+                t_entry["cached"] = True
             tool_trace.append(t_entry)
             _sync_assistant_row("running", _running_partial_text())
-            term_ev = {"command": parsed_args.get("command", ""), "cwd": result_obj.get("cwd", "/config"), "exit_code": result_obj.get("exit_code", 0), "output": result_obj.get("output", "")} if tname == "workspace_exec" and isinstance(result_obj, dict) else None
+            term_ev = {"command": safe_args.get("command", ""), "cwd": result_obj.get("cwd", "/config"), "exit_code": result_obj.get("exit_code", 0), "output": result_obj.get("output", "")} if tname == "workspace_exec" and isinstance(result_obj, dict) else None
             if emit:
-                emit("tool_end", {**t_entry, "draft": dcard, "artifact": art, "terminal_event": term_ev})
+                br_ev = {"op": tname, "url": result_obj.get("url", ""), "title": result_obj.get("title", ""), "cursor": result_obj.get("cursor"), "shot_ts": result_obj.get("shot_ts"), "paused": result_obj.get("paused")} if tname.startswith("browser_") and isinstance(result_obj, dict) else None
+                emit("tool_end", {**t_entry, "draft": dcard, "artifact": art, "terminal_event": term_ev, "browser_event": br_ev})
             record_audit(
                 user,
                 "TOOL_CALL",
-                f"{tname} ({tstatus})",
+                f"{tname} ({'cached' if cached else tstatus})",
                 status=tstatus,
                 session_id=session_id,
                 model=actual_model,
                 provider=actual_provider,
                 tool_name=tname,
                 duration_ms=tdur,
-                details=f"args={json.dumps(parsed_args)[:500]}",
+                details=f"args={json.dumps(safe_args, default=str)[:500]}",
             )
             msgs.append({
                 "role": "tool",
-                "tool_call_id": tc.get("id") or tname,
-                "name": tname,
-                "content": result_str[:8000],
+                "tool_call_id": tc_id,
+                "name": tname or "invalid_tool",
+                "content": model_content,
             })
+
+        if calls_parsed and step_errors >= len(calls_parsed):
+            consecutive_failure_steps += 1
+        else:
+            consecutive_failure_steps = 0
+        if consecutive_failure_steps >= 3:
+            stopped_reason = "3 consecutive tool steps failed"
+            break
     # After the loop: if it ended with final_answer still empty, the turn was cut short
-    # (wall-clock safety limit, or an admin-set MYAI_MAX_TOOL_STEPS cap exhausted).
+    # (wall-clock safety limit, step cap exhausted, repeated tool failures, etc.).
     if not (final_answer or "").strip():
         if not stopped_reason:
             stopped_reason = f"tool loop exhausted ({loop_hi} steps)"
+        if emit:
+            emit("status", {"text": "Run cut short — composing partial summary…"})
         final_answer = _partial_turn(stopped_reason)
         record_audit(
             user,
@@ -2804,14 +5926,12 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
             status="warning",
             session_id=session_id,
             model=actual_model,
-            details=f"stop={stopped_reason} steps={step + 1} tools_ok={sum(1 for t in tool_trace if t['status'] == 'ok')}",
+            details=f"stop={stopped_reason} steps={steps_used} tools_ok={sum(1 for t in tool_trace if t['status'] == 'ok')}",
         )
-        if emit:
-            emit("status", {"text": "Run cut short — composing partial summary…"})
 
     dur_ms = round((time.time() - t0) * 1000, 1)
     done_ts = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    _sync_assistant_row("done", final_answer, dur_ms)
+    _sync_assistant_row(final_status, final_answer, dur_ms)
     with DB_LOCK:
         conn = db_conn()
         conn.execute("UPDATE sessions SET updated_at=? WHERE id=?", (done_ts, session_id))
@@ -2822,12 +5942,12 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
         user,
         "CHAT_TURN",
         user_text[:180],
-        status="ok",
+        status="ok" if final_status == "done" else "error",
         session_id=session_id,
         model=actual_model,
         provider=actual_provider,
         duration_ms=dur_ms,
-        details=f"tools={len(tool_trace)} tokens={tot_in}+{tot_out}",
+        details=f"tools={len(tool_trace)} steps={steps_used} tokens={tot_in}+{tot_out}",
     )
     return {
         "session_id": session_id,
@@ -2835,6 +5955,7 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
             "id": aid_msg,
             "role": "assistant",
             "content": final_answer,
+            "status": final_status,
             "model": actual_model,
             "requested_model": model,
             "provider": actual_provider,
@@ -2858,6 +5979,7 @@ MIME_MAP = {
     ".css": "text/css; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
+    ".webp": "image/webp",
     ".json": "application/json",
 }
 
@@ -2876,8 +5998,11 @@ class Handler(BaseHTTPRequestHandler):
         if extra:
             for k, v in extra.items():
                 self.send_header(k, v)
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            return
 
     def _json(self, code: int, data: Any) -> None:
         self._send(code, json.dumps(data, default=str).encode("utf-8"), "application/json; charset=utf-8")
@@ -2995,6 +6120,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, open(fp, "rb").read(), "text/html; charset=utf-8")
                 return
 
+            if path in ("/load", "/load/"):
+                fp = os.path.join(STATIC_DIR, "load.html")
+                self._send(200, open(fp, "rb").read(), "text/html; charset=utf-8")
+                return
+
+            if path == "/api/workspace/load":
+                force_ref = (qs.get("refresh") or ["0"])[0] == "1"
+                force_diag = (qs.get("diagnose") or ["0"])[0] == "1"
+                self._json(200, compute_workspace_load(user["user"], force_refresh=force_ref, force_diagnose=force_diag))
+                return
+
             if path == "/api/me":
                 self._json(200, {
                     **user,
@@ -3096,6 +6232,7 @@ class Handler(BaseHTTPRequestHandler):
                             item["content"] = "Generation was interrupted before completion. Click **Regenerate** below to run again."
                     item["tool_trace"] = json.loads(item.pop("tool_trace_json", "[]") or "[]")
                     item["artifacts"] = json.loads(item.pop("artifacts_json", "[]") or "[]")
+                    item["attachments"] = json.loads(item.pop("attachments_json", "[]") or "[]")
                     dids = json.loads(item.pop("draft_ids_json", "[]") or "[]")
                     item["drafts"] = [dmap[d] for d in dids if d in dmap]
                     msgs_out.append(item)
@@ -3111,6 +6248,20 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, workspace_list_files(user["user"], rel))
                 return
 
+            if path == "/api/workspace/search":
+                q = (qs.get("q") or [""])[0]
+                ext = (qs.get("ext") or [""])[0]
+                lim = int((qs.get("limit") or ["25"])[0])
+                self._json(200, workspace_search_files(user["user"], query=q, ext=ext, limit=lim))
+                return
+
+            if path == "/api/search/global":
+                q = (qs.get("q") or [""])[0]
+                kind = (qs.get("kind") or ["all"])[0]
+                lim = int((qs.get("limit") or ["30"])[0])
+                self._json(200, global_search_items(user["user"], query=q, kind=kind, limit=lim))
+                return
+
             if path == "/api/workspace/file":
                 fpath = (qs.get("path") or [""])[0]
                 self._json(200, workspace_read_file(user["user"], fpath))
@@ -3123,6 +6274,31 @@ class Handler(BaseHTTPRequestHandler):
                 disp = "attachment" if dl else "inline"
                 safe_fn = re.sub(r"[^A-Za-z0-9._-]", "_", fname) or "file"
                 self._send(200, data, mt, {"Content-Disposition": f'{disp}; filename="{safe_fn}"'})
+                return
+
+            if path == "/api/workspace/browser/status":
+                try:
+                    self._json(200, browser_rpc(user["user"], "status", {}, from_agent=False))
+                except Exception as exc:
+                    self._json(200, {"running": False, "paused": is_browser_paused(user["user"]), "agent_driving": is_browser_agent_active(user["user"]), "error": str(exc)})
+                return
+
+            if path == "/api/workspace/term/poll":
+                since = int((qs.get("since") or ["0"])[0] or 0)
+                with TERM_SESSIONS_LOCK:
+                    sess = TERM_SESSIONS.get(user["user"])
+                if sess is None:
+                    self._json(200, {"running": False, "seq": 0, "output": "", "password_mode": False, "exit_code": None})
+                    return
+                self._json(200, sess.poll(since=since, wait_sec=1.2))
+                return
+
+            if path == "/api/workspace/browser/frame":
+                img = browser_frame_bytes(user["user"])
+                if not img:
+                    self._send(204, b"", "image/jpeg", {"Cache-Control": "no-store"})
+                    return
+                self._send(200, img, "image/jpeg", {"Cache-Control": "no-store, no-cache, must-revalidate"})
                 return
 
             if path == "/api/marketplace/mcp":
@@ -3219,6 +6395,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(201, {"id": sid, "title": title, "model": model, "created_at": now})
                 return
 
+            if path == "/api/search/ai":
+                q = str(body.get("query") or "").strip()
+                self._json(200, semantic_ai_search(user, q))
+                return
+
             if path in ("/api/chat", "/api/chat/stream"):
                 is_stream = path == "/api/chat/stream"
                 sid = (body.get("session_id") or "").strip()
@@ -3227,8 +6408,11 @@ class Handler(BaseHTTPRequestHandler):
                 ctx = (body.get("context_hint") or "").strip()
                 edit_mid = (body.get("edit_message_id") or "").strip()
                 force_ws = bool(body.get("web_search", False))
-                if not msg_text:
+                raw_atts = body.get("attachments") if isinstance(body.get("attachments"), list) else []
+                resolved_atts = _resolve_ws_attachments(user["user"], raw_atts) if raw_atts else []
+                if not msg_text and not resolved_atts:
                     raise RuntimeError("Empty message")
+                init_title = (msg_text[:56] or (("Review " + resolved_atts[0]["name"])[:56] if resolved_atts else "Chat"))
                 if not sid:
                     sid = "chat-" + uuid.uuid4().hex[:12]
                     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -3236,7 +6420,7 @@ class Handler(BaseHTTPRequestHandler):
                         conn = db_conn()
                         conn.execute(
                             "INSERT INTO sessions (id, user_id, title, model, created_at, updated_at) VALUES (?,?,?,?,?,?)",
-                            (sid, user["user"], msg_text[:56], model, now, now),
+                            (sid, user["user"], init_title, model, now, now),
                         )
                         conn.commit()
                         conn.close()
@@ -3249,11 +6433,11 @@ class Handler(BaseHTTPRequestHandler):
                         raise RuntimeError("Chat session not found")
 
                 if not is_stream:
-                    out = run_copilot_turn(user, sid, msg_text, model, context_hint=ctx, edit_message_id=edit_mid)
+                    out = run_copilot_turn(user, sid, msg_text, model, context_hint=ctx, edit_message_id=edit_mid, attachments=resolved_atts)
                     self._json(200, out)
                     return
 
-                robj = start_background_run(user, sid, msg_text, model, ctx=ctx, edit_mid=edit_mid, force_web_search=force_ws)
+                robj = start_background_run(user, sid, msg_text, model, ctx=ctx, edit_mid=edit_mid, force_web_search=force_ws, attachments=resolved_atts)
                 self._stream_run_sse(robj, after=0)
                 return
 
@@ -3312,6 +6496,51 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, res)
                 return
 
+            if path == "/api/workspace/term/start":
+                sess = get_or_start_term_session(
+                    user["user"],
+                    cwd=(body.get("cwd") or "/config").strip(),
+                    restart=bool(body.get("restart", False)),
+                    cols=int(body.get("cols") or 96),
+                    rows=int(body.get("rows") or 28),
+                )
+                self._json(200, sess.poll(since=0, wait_sec=0.25))
+                return
+
+            if path == "/api/workspace/term/input":
+                data = body.get("data")
+                if not isinstance(data, str) or data == "":
+                    raise RuntimeError("Input data required")
+                is_secret = bool(body.get("secret", False))
+                with TERM_SESSIONS_LOCK:
+                    sess = TERM_SESSIONS.get(user["user"])
+                if sess is None or not sess.running:
+                    sess = get_or_start_term_session(user["user"], cwd=(body.get("cwd") or "/config").strip())
+                sess.write(data, secret=is_secret)
+                # Never log passwords or secrets to audit_logs
+                if not is_secret and data not in ("\x03", "\x04", "\t", "\r", "\n"):
+                    clean_sum = _strip_ansi_plain(data).replace("\r", "").replace("\n", " ").strip()
+                    if clean_sum:
+                        record_audit(user, "WORKSPACE_TERM", clean_sum[:120], status="ok", tool_name="terminal_pty")
+                self._json(200, {"ok": True, "password_mode": bool(sess.password_mode)})
+                return
+
+            if path == "/api/workspace/term/resize":
+                with TERM_SESSIONS_LOCK:
+                    sess = TERM_SESSIONS.get(user["user"])
+                if sess is not None:
+                    sess.resize(int(body.get("cols") or 96), int(body.get("rows") or 28))
+                self._json(200, {"ok": True})
+                return
+
+            if path == "/api/workspace/term/stop":
+                with TERM_SESSIONS_LOCK:
+                    sess = TERM_SESSIONS.pop(user["user"], None)
+                if sess is not None:
+                    sess.close()
+                self._json(200, {"ok": True, "running": False})
+                return
+
             if path == "/api/workspace/file":
                 t0 = time.time()
                 fpath = (body.get("path") or "").strip()
@@ -3319,6 +6548,25 @@ class Handler(BaseHTTPRequestHandler):
                 res = workspace_write_file(user["user"], fpath, content)
                 record_audit(user, "WORKSPACE_WRITE", fpath, status="ok", tool_name="workspace_write_file", duration_ms=(time.time() - t0) * 1000)
                 self._json(200, res)
+                return
+
+            if path == "/api/workspace/browser/action":
+                act = str(body.get("op") or "status").strip().lower()
+                if act == "pause":
+                    set_browser_paused(user["user"], True)
+                    self._json(200, {"ok": True, "paused": True, "agent_driving": is_browser_agent_active(user["user"])})
+                    return
+                if act == "resume":
+                    set_browser_paused(user["user"], False)
+                    self._json(200, {"ok": True, "paused": False, "agent_driving": is_browser_agent_active(user["user"])})
+                    return
+                if act in BROWSER_CONTROL_OPS and is_browser_agent_active(user["user"]):
+                    set_browser_paused(user["user"], True)
+                params = dict(body)
+                params.pop("op", None)
+                out = browser_rpc(user["user"], act, params, from_agent=False)
+                record_audit(user, "BROWSER_CTRL", f"Manual browser op: {act}", status="ok", details=f"url={str(out.get('url',''))[:160]}")
+                self._json(200, out)
                 return
 
             if path == "/api/mcp/install":

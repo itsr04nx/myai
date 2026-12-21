@@ -117,10 +117,13 @@
     }
     .cop-model-btn:hover { background: #ffffff; border-color: #cbd5e1; box-shadow: 0 2px 6px rgba(15,23,42,.04); }
     .cop-tier-ico {
-      width: 24px; height: 24px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center;
-      flex-shrink: 0; overflow: hidden; box-shadow: 0 2px 6px rgba(15,23,42,.18);
+      width: 26px; height: 26px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
+      flex-shrink: 0; overflow: hidden; background: #0f172a;
+      box-shadow: 0 3px 10px rgba(15,23,42,.24), inset 0 0 0 1px rgba(255,255,255,.18);
+      transition: transform 150ms var(--ease-out), box-shadow 150ms ease;
     }
-    .cop-tier-ico.lg { width: 36px; height: 36px; border-radius: 10px; box-shadow: 0 4px 12px rgba(15,23,42,.2); }
+    .cop-tier-ico.lg { width: 40px; height: 40px; border-radius: 12px; box-shadow: 0 5px 14px rgba(15,23,42,.28), inset 0 0 0 1px rgba(255,255,255,.22); }
+    .cop-model-opt:hover .cop-tier-ico.lg { transform: scale(1.06); box-shadow: 0 7px 18px rgba(15,23,42,.34), inset 0 0 0 1px rgba(255,255,255,.28); }
     .cop-tier-ico img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .cop-model-menu {
       position: absolute; top: 42px; left: 0; width: min(330px, 88vw); z-index: 85;
@@ -292,6 +295,216 @@
       display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
     }
     .cop-composer:focus-within { border-color: var(--cop-blue); box-shadow: 0 10px 30px rgba(37,99,235,0.12); }
+    .cop-att-tray {
+      display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 2px 4px;
+    }
+    .cop-att-card {
+      display: inline-flex; align-items: center; gap: 9px; max-width: 260px;
+      padding: 7px 9px 7px 8px; border-radius: 12px; border: 1px solid #e2e8f0;
+      background: #f8fafc; color: #0f172a; transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+      cursor: pointer; user-select: none; animation: msgReveal 180ms var(--ease-out);
+    }
+    .cop-att-card:hover { border-color: #93c5fd; background: #eff6ff; box-shadow: 0 2px 8px rgba(37,99,235,0.08); }
+    .cop-att-card.pulse { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,0.18); }
+    .cop-att-ico {
+      width: 32px; height: 32px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
+      flex-shrink: 0; background: #ffffff; border: 1px solid #e2e8f0;
+    }
+    .cop-att-meta { min-width: 0; display: flex; flex-direction: column; gap: 1px; line-height: 1.25; }
+    .cop-att-name { font-size: 12.5px; font-weight: 600; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }
+    .cop-att-sub { font-size: 10.5px; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }
+    .cop-att-rm {
+      width: 20px; height: 20px; border-radius: 999px; border: 0; background: transparent; color: #64748b;
+      display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;
+      margin-left: 2px; transition: background 120ms ease, color 120ms ease;
+    }
+    .cop-att-rm:hover { background: #fee2e2; color: #dc2626; }
+    .cop-msg-atts {
+      display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; max-width: 100%;
+    }
+    .cop-msg-atts .cop-att-card { background: #ffffff; border-color: #cbd5e1; box-shadow: 0 1px 4px rgba(15,23,42,0.05); }
+    .cop-msg-atts .cop-att-card:hover { background: #eff6ff; border-color: #60a5fa; }
+    .cop-ws-file-act {
+      width: 24px; height: 24px; border-radius: 6px; border: 0; background: transparent; color: #64748b;
+      display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;
+      opacity: 0.7; transition: opacity 120ms ease, background 120ms ease, color 120ms ease;
+    }
+    .cop-ws-file:hover .cop-ws-file-act { opacity: 1; }
+    .cop-ws-file-act:hover { background: #dbeafe; color: #1d4ed8; }
+    .cop-ws-search-wrap { position: relative; flex-shrink: 0; }
+    .cop-ws-search-box {
+      display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px;
+      border: 1px solid var(--cop-border); border-radius: 8px; background: #f8fafc;
+      transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+    }
+    .cop-ws-search-box:focus-within {
+      background: #ffffff; border-color: var(--cop-blue); box-shadow: 0 0 0 2.5px rgba(37,99,235,0.12);
+    }
+    .cop-ws-search-box input {
+      flex: 1; min-width: 0; border: 0; outline: none; background: transparent;
+      font: inherit; font-size: 12px; color: #0f172a;
+    }
+    .cop-ws-search-box input::placeholder { color: #94a3b8; }
+    .cop-ws-search-clr {
+      width: 18px; height: 18px; border-radius: 999px; border: 0; background: transparent; color: #64748b;
+      display: none; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;
+    }
+    .cop-ws-search-clr:hover { background: #e2e8f0; color: #0f172a; }
+    .cop-ws-suggest {
+      display: none; position: absolute; left: 0; right: 0; top: 34px; z-index: 40;
+      max-height: 260px; overflow-y: auto; background: #ffffff; border: 1px solid #cbd5e1;
+      border-radius: 10px; box-shadow: 0 12px 28px rgba(15,23,42,0.14); padding: 4px;
+    }
+    .cop-ws-suggest.open { display: block; }
+    .cop-ws-sug-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 6px 8px; border-radius: 7px; cursor: pointer; font-size: 12px;
+      transition: background 100ms ease;
+    }
+    .cop-ws-sug-item:hover, .cop-ws-sug-item.active { background: #eff6ff; }
+    .cop-ws-sug-main { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+    .cop-ws-sug-txt { min-width: 0; display: flex; flex-direction: column; gap: 1px; line-height: 1.2; }
+    .cop-ws-sug-name { color: #0f172a; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cop-ws-sug-name mark { background: #dbeafe; color: #1d4ed8; padding: 0 1px; border-radius: 2px; font-weight: 600; }
+    .cop-ws-sug-path { font-size: 10.5px; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, monospace; }
+    .cop-ws-sug-meta { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; font-size: 10.5px; color: #64748b; }
+    .cop-ws-sug-empty { padding: 10px; text-align: center; font-size: 11.5px; color: #94a3b8; }
+
+    /* Global Spotlight Search Overlay */
+    .cop-global-search-btn {
+      width: 34px; height: 34px; border-radius: 10px; border: 1px solid transparent; color: #475569;
+      display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+      transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+    .cop-global-search-btn:hover { background: #f1f5f9; border-color: #e2e8f0; color: #0f172a; }
+    .cop-spot-overlay {
+      display: none; position: fixed; inset: 0; z-index: 200;
+      background: rgba(15, 23, 42, 0.36);
+      backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%);
+      align-items: flex-start; justify-content: center;
+      padding: clamp(28px, 8vh, 84px) 16px 24px;
+      animation: spotFadeIn 170ms var(--ease-out);
+    }
+    .cop-spot-overlay.open { display: flex; }
+    @keyframes spotFadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes spotPopIn { from { opacity: 0; transform: translateY(-10px) scale(0.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes msgFlash {
+      0% { box-shadow: 0 0 0 0 rgba(37,99,235,0.45); background: #eff6ff; }
+      60% { box-shadow: 0 0 0 6px rgba(37,99,235,0.12); background: #eff6ff; }
+      100% { box-shadow: none; }
+    }
+    .cop-msg.search-flash .cop-bubble { animation: msgFlash 1.8s ease; }
+    .cop-spot-modal {
+      width: 100%; max-width: 840px; max-height: min(78vh, 690px);
+      display: flex; flex-direction: column; overflow: hidden;
+      background: rgba(255,255,255,0.97); border: 1px solid rgba(203,213,225,0.9);
+      border-radius: 20px; box-shadow: 0 28px 80px rgba(15,23,42,0.28), 0 4px 16px rgba(15,23,42,0.08);
+      animation: spotPopIn 200ms var(--ease-out);
+    }
+    .cop-spot-input-row {
+      display: flex; align-items: center; gap: 10px; padding: 14px 16px;
+      border-bottom: 1px solid #e2e8f0; background: #ffffff;
+    }
+    .cop-spot-input-row input {
+      flex: 1; min-width: 0; border: 0; outline: none; background: transparent;
+      font: inherit; font-size: 16px; font-weight: 500; color: #0f172a;
+    }
+    .cop-spot-input-row input::placeholder { color: #94a3b8; font-weight: 400; }
+    .cop-spot-kbd {
+      font-family: ui-monospace, SFMono-Regular, monospace; font-size: 10.5px; font-weight: 600;
+      color: #64748b; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 6px;
+      padding: 2px 6px; flex-shrink: 0;
+    }
+    .cop-spot-ai-btn {
+      display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 11px;
+      border-radius: 999px; border: 1px solid #bfdbfe; background: linear-gradient(135deg, #eff6ff, #dbeafe);
+      color: #1d4ed8; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; flex-shrink: 0;
+      transition: transform 120ms ease, box-shadow 140ms ease, background 140ms ease;
+    }
+    .cop-spot-ai-btn:hover { background: linear-gradient(135deg, #dbeafe, #bfdbfe); box-shadow: 0 3px 10px rgba(37,99,235,0.2); transform: translateY(-1px); }
+    .cop-spot-tabs {
+      display: flex; align-items: center; gap: 6px; padding: 9px 14px; flex-wrap: wrap;
+      border-bottom: 1px solid #f1f5f9; background: #f8fafc;
+    }
+    .cop-spot-tab {
+      display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px;
+      border: 1px solid transparent; background: transparent; color: #475569;
+      font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; transition: all 130ms ease;
+    }
+    .cop-spot-tab:hover { background: #e2e8f0; color: #0f172a; }
+    .cop-spot-tab.active { background: #2563eb; color: #ffffff; font-weight: 600; box-shadow: 0 2px 6px rgba(37,99,235,0.25); }
+    .cop-spot-cnt {
+      font-size: 10.5px; opacity: 0.78; background: rgba(15,23,42,0.08); border-radius: 999px; padding: 0 5px;
+    }
+    .cop-spot-tab.active .cop-spot-cnt { background: rgba(255,255,255,0.22); opacity: 1; }
+    .cop-spot-body {
+      flex: 1; overflow-y: auto; padding: 10px 12px 14px; background: #ffffff;
+    }
+    .cop-spot-ai-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; margin-bottom: 8px; border-radius: 12px; cursor: pointer;
+      background: linear-gradient(135deg, #eff6ff 0%, #f5f3ff 100%);
+      border: 1px solid #bfdbfe; transition: transform 120ms ease, box-shadow 140ms ease;
+    }
+    .cop-spot-ai-banner:hover { box-shadow: 0 4px 14px rgba(37,99,235,0.14); transform: translateY(-1px); }
+    .cop-spot-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 9px 11px; border-radius: 11px; cursor: pointer; border: 1px solid transparent;
+      transition: background 110ms ease, border-color 110ms ease;
+    }
+    .cop-spot-item:hover, .cop-spot-item.active { background: #eff6ff; border-color: #bfdbfe; }
+    .cop-spot-item-main { display: flex; align-items: flex-start; gap: 10px; min-width: 0; flex: 1; }
+    .cop-spot-ico {
+      width: 32px; height: 32px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center;
+      flex-shrink: 0; background: #f8fafc; border: 1px solid #e2e8f0; margin-top: 1px;
+    }
+    .cop-spot-txt { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+    .cop-spot-title { font-size: 13px; font-weight: 600; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cop-spot-title mark, .cop-spot-snip mark, .cop-spot-ai-answer mark { background: #fef08a; color: #0f172a; padding: 0 2px; border-radius: 3px; font-weight: 600; }
+    .cop-spot-sub { font-size: 11px; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cop-spot-snip { font-size: 12px; color: #334155; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .cop-spot-badge {
+      font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em;
+      padding: 2px 6px; border-radius: 6px; background: #f1f5f9; color: #475569; flex-shrink: 0;
+    }
+    .cop-spot-badge.chats { background: #eff6ff; color: #1d4ed8; }
+    .cop-spot-badge.attachments { background: #f0fdf4; color: #15803d; }
+    .cop-spot-badge.artifacts { background: #faf5ff; color: #7e22ce; }
+    .cop-spot-badge.files { background: #f1f5f9; color: #334155; }
+    .cop-spot-ai-wrap { display: flex; flex-direction: column; gap: 12px; }
+    .cop-spot-ai-answer {
+      padding: 13px 15px; border-radius: 14px; font-size: 13.5px; line-height: 1.6; color: #0f172a;
+      background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 70%, #f5f3ff 100%);
+      border: 1px solid #bfdbfe;
+    }
+    .cop-spot-ai-answer p { margin: 0 0 6px; }
+    .cop-spot-ai-answer p:last-child { margin-bottom: 0; }
+    .cop-spot-ai-cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(220px, 1fr); gap: 12px; align-items: start; }
+    .cop-spot-match-card {
+      padding: 11px 12px; border-radius: 12px; border: 1px solid #e2e8f0; background: #ffffff;
+      cursor: pointer; transition: border-color 140ms ease, box-shadow 140ms ease, transform 120ms ease;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .cop-spot-match-card:hover { border-color: #93c5fd; box-shadow: 0 4px 12px rgba(37,99,235,0.09); transform: translateY(-1px); }
+    .cop-spot-rail {
+      border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; padding: 10px;
+      display: flex; flex-direction: column; gap: 7px; position: sticky; top: 0;
+    }
+    .cop-spot-rail-hdr { font-size: 11px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.04em; display: flex; align-items: center; gap: 5px; }
+    .cop-spot-file-card {
+      display: flex; align-items: center; justify-content: space-between; gap: 7px;
+      padding: 7px 8px; border-radius: 9px; background: #ffffff; border: 1px solid #e2e8f0;
+      cursor: pointer; transition: border-color 120ms ease, background 120ms ease;
+    }
+    .cop-spot-file-card:hover { border-color: #93c5fd; background: #eff6ff; }
+    .cop-spot-foot {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 14px;
+      border-top: 1px solid #f1f5f9; background: #f8fafc; font-size: 11px; color: #64748b;
+    }
+    @media (max-width: 720px) {
+      .cop-spot-ai-cols { grid-template-columns: 1fr; }
+      .cop-spot-modal { max-height: 86vh; }
+    }
     .cop-comp-toggle {
       height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid #e2e8f0; background: #f8fafc;
       color: #475569; font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; flex-shrink: 0;
@@ -571,51 +784,303 @@
     .cop-ws.open { width: var(--cop-ws-w); border-left-width: 1px; opacity: 1; }
     .cop-ws.wide.open { --cop-ws-w: min(720px, 55vw); }
     .cop-ws-head {
-      padding: 10px 14px; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      background: #f8fafc;
+      padding: 5px 8px; border-bottom: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      background: #f8fafc; min-height: 38px; flex-shrink: 0;
     }
-    .cop-ws-tabs { display: flex; gap: 4px; padding: 6px 12px; border-bottom: 1px solid #e2e8f0; background: #ffffff; align-items: center; justify-content: space-between; }
-    .cop-ws-tab-group { display: inline-flex; background: #f1f5f9; padding: 2px; border-radius: 8px; gap: 2px; }
+    .cop-ws-head-right {
+      display: flex; align-items: center; gap: 4px; min-width: 0; flex-shrink: 0;
+    }
+    .cop-ws-chip {
+      display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; border-radius: 6px;
+      font-size: 10.5px; font-weight: 600; color: #475569; background: #eef2f6; max-width: 92px;
+      overflow: hidden; white-space: nowrap;
+    }
+    .cop-ws-chip span:last-child { overflow: hidden; text-overflow: ellipsis; }
+    .cop-ws-sync {
+      display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 500;
+      color: #64748b; cursor: pointer; white-space: nowrap; padding: 0 3px; flex-shrink: 0;
+    }
+    .cop-ws-sync input { margin: 0; width: 13px; height: 13px; cursor: pointer; accent-color: #2563eb; }
+    .cop-ws-tab-group { display: inline-flex; background: #e9eef5; padding: 2px; border-radius: 8px; gap: 1px; flex-shrink: 0; }
     .cop-ws-tab {
-      border: 0; background: transparent; color: #475569; font: inherit; font-size: 12px; font-weight: 600;
-      padding: 5px 11px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
-      transition: background 140ms ease, color 140ms ease;
+      border: 0; background: transparent; color: #475569; font: inherit; font-size: 11.5px; font-weight: 600;
+      padding: 4px 8px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+      white-space: nowrap; transition: background 140ms ease, color 140ms ease;
     }
-    .cop-ws-tab.active { background: #ffffff; color: #1d4ed8; box-shadow: 0 1px 3px rgba(15,23,42,.08); }
-    .cop-ws-pane { flex: 1; min-height: 0; display: none; flex-direction: column; padding: 10px 12px; gap: 8px; }
+    .cop-ws-tab.active { background: #ffffff; color: #1d4ed8; box-shadow: 0 1px 2px rgba(15,23,42,.08); }
+    .cop-ws-pane { flex: 1; min-height: 0; display: none; flex-direction: column; padding: 6px 8px; gap: 6px; }
     .cop-ws-pane.active { display: flex; }
+    #wsPane-browser { padding: 4px 6px 6px; gap: 4px; }
 
-    .cop-term-bar { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .cop-term-input-row.is-secret {
+      border-top-color: rgba(245,158,11,0.45);
+      background: #14110b;
+    }
+    .cop-term-input-row.is-secret input {
+      color: #fde68a; letter-spacing: 0.14em; caret-color: #f59e0b;
+    }
+    .cop-term-secret-tag {
+      display: none; align-items: center; gap: 3px; font-family: ui-monospace, monospace;
+      font-size: 10px; color: #fbbf24; white-space: nowrap; flex-shrink: 0;
+    }
+    .cop-term-input-row.is-secret .cop-term-secret-tag { display: inline-flex; }
+    .cop-term-shell {
+      position: relative; flex: 1; min-height: 240px; display: flex; flex-direction: column; overflow: hidden;
+      background: #1e131c; border: 1px solid #352333; border-radius: 10px;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.04), 0 6px 20px rgba(15,23,42,0.18);
+      transition: border-color 220ms ease, box-shadow 220ms ease;
+    }
+    .cop-term-chrome {
+      background: #271a26 !important; border-bottom-color: #3a2738 !important;
+    }
+    .cop-term-input-row {
+      background: #1b1119 !important; border-top-color: #322030 !important;
+    }
+    .cop-term-pty {
+      margin: 0; white-space: pre-wrap; word-break: break-word; color: #eeeeec;
+      font-family: "Ubuntu Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.75px; line-height: 1.44;
+    }
+    .cop-term-bar { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .cop-term-bar::-webkit-scrollbar { display: none; }
     .cop-term-qbtn {
-      border: 1px solid #e2e8f0; background: #f8fafc; color: #475569; border-radius: 6px; padding: 3px 8px;
-      font-family: ui-monospace, monospace; font-size: 11px; cursor: pointer; transition: all 120ms ease;
+      border: 1px solid #e2e8f0; background: #f8fafc; color: #475569; border-radius: 6px; padding: 2px 7px;
+      font-family: ui-monospace, monospace; font-size: 10.5px; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+      transition: all 120ms ease;
     }
     .cop-term-qbtn:hover { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+    .cop-term-shell {
+      position: relative; flex: 1; min-height: 240px; display: flex; flex-direction: column; overflow: hidden;
+      background: #0d1117; border: 1px solid #1f2937; border-radius: 12px;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.03), 0 8px 24px rgba(15,23,42,0.16);
+      transition: border-color 220ms ease, box-shadow 220ms ease;
+    }
+    .cop-term-shell.is-agent-driving {
+      border-color: rgba(96, 165, 250, 0.42);
+      box-shadow: inset 0 1px 0 rgba(96,165,250,0.08), 0 0 0 1px rgba(96,165,250,0.12), 0 10px 26px rgba(15,23,42,0.2);
+    }
+    .cop-term-chrome {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      height: 30px; padding: 0 11px; background: #11161f; border-bottom: 1px solid #1e2633;
+      flex-shrink: 0; user-select: none;
+    }
+    .cop-term-dots { display: inline-flex; align-items: center; gap: 5px; }
+    .cop-term-dots i { width: 7px; height: 7px; border-radius: 999px; background: #334155; display: block; transition: background 200ms ease; }
+    .cop-term-shell.is-agent-driving .cop-term-dots i:nth-child(1) { background: #64748b; }
+    .cop-term-shell.is-agent-driving .cop-term-dots i:nth-child(2) { background: #64748b; }
+    .cop-term-shell.is-agent-driving .cop-term-dots i:nth-child(3) { background: #3b82f6; }
+    .cop-term-title {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #64748b;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .cop-term-agent-pill {
+      display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 7px;
+      border-radius: 999px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 10px;
+      letter-spacing: 0.01em; color: #93c5fd; background: rgba(59,130,246,0.12);
+      border: 1px solid rgba(96,165,250,0.22); opacity: 0; transform: translateY(2px);
+      pointer-events: none; transition: opacity 200ms ease, transform 200ms ease;
+    }
+    .cop-term-shell.is-agent-driving .cop-term-agent-pill { opacity: 1; transform: translateY(0); }
+    .cop-term-agent-dot {
+      width: 5px; height: 5px; border-radius: 999px; background: #60a5fa;
+      animation: termDotPulse 1.4s ease-in-out infinite;
+    }
+    @keyframes termDotPulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+    @keyframes termBlink { 0%, 49% { opacity: 0.9; } 50%, 100% { opacity: 0; } }
     .cop-term-console {
-      flex: 1; min-height: 220px; background: #0b1120; color: #e2e8f0; border-radius: 11px;
-      border: 1px solid #1e293b; padding: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12px; line-height: 1.52; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
+      flex: 1; min-height: 180px; background: transparent; color: #d1d5db; border: 0; border-radius: 0;
+      padding: 10px 12px 6px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.75px; line-height: 1.5; overflow-y: auto; display: flex; flex-direction: column; gap: 7px;
     }
-    .cop-term-entry { animation: msgReveal 180ms var(--ease-out); border-bottom: 1px solid rgba(148,163,184,0.12); padding-bottom: 8px; }
-    .cop-term-entry:last-child { border-bottom: 0; padding-bottom: 0; }
-    .cop-term-cmd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; flex-wrap: wrap; }
-    .cop-term-prompt { color: #38bdf8; font-weight: 700; word-break: break-all; }
-    .cop-term-prompt.ai { color: #93c5fd; }
-    .cop-term-badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(37,99,235,0.28); color: #93c5fd; }
-    .cop-term-ec { font-size: 10px; padding: 1px 6px; border-radius: 999px; }
-    .cop-term-ec.ok { background: rgba(22,163,74,0.2); color: #86efac; }
-    .cop-term-ec.err { background: rgba(220,38,38,0.22); color: #fca5a5; }
-    .cop-term-stdout { margin: 0; white-space: pre-wrap; word-break: break-word; color: #cbd5e1; }
+    .cop-term-entry { animation: msgReveal 160ms var(--ease-out); }
+    .cop-term-cmd {
+      display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+      margin-bottom: 2px; flex-wrap: nowrap;
+    }
+    .cop-term-prompt {
+      color: #e5e7eb; font-weight: 400; word-break: break-word; min-width: 0; flex: 1;
+    }
+    .cop-term-p-user { color: #4ade80; opacity: 0.85; }
+    .cop-term-p-dir { color: #60a5fa; opacity: 0.9; }
+    .cop-term-p-sym { color: #64748b; }
+    .cop-term-p-agent {
+      display: inline-flex; align-items: center; gap: 3px; font-size: 9.5px; color: #60a5fa;
+      opacity: 0.8; margin-right: 5px; vertical-align: baseline;
+    }
+    .cop-term-p-agent::before { content: ""; width: 4px; height: 4px; border-radius: 999px; background: #60a5fa; display: inline-block; }
+    .cop-term-cmd-txt { color: #f1f5f9; }
+    .cop-term-cursor {
+      display: inline-block; width: 6.5px; height: 12.5px; background: #93c5fd;
+      vertical-align: -2px; margin-left: 2px; border-radius: 1px;
+      animation: termBlink 1.05s steps(1) infinite;
+    }
+    .cop-term-cursor.idle { background: #64748b; }
+    .cop-term-ec {
+      font-size: 10px; font-family: ui-monospace, SFMono-Regular, monospace;
+      white-space: nowrap; flex-shrink: 0; opacity: 0.72;
+    }
+    .cop-term-ec.ok { color: #4ade80; }
+    .cop-term-ec.err { color: #f87171; opacity: 0.95; }
+    .cop-term-ec.run { color: #60a5fa; }
+    .cop-term-stdout {
+      margin: 0; white-space: pre-wrap; word-break: break-word; color: #9ca3af; font-size: 11.4px; line-height: 1.48;
+    }
+    .cop-term-more {
+      display: inline-block; margin-top: 3px; padding: 0; border: 0; background: transparent;
+      color: #60a5fa; font: inherit; font-size: 10.5px; cursor: pointer; opacity: 0.82;
+    }
+    .cop-term-more:hover { opacity: 1; text-decoration: underline; }
     .cop-term-input-row {
-      display: flex; align-items: center; gap: 8px; background: #0f172a; border: 1px solid #334155;
-      border-radius: 10px; padding: 6px 8px 6px 11px;
+      display: flex; align-items: center; gap: 6px; background: #0d1117;
+      border: 0; border-top: 1px solid #161d29; border-radius: 0; padding: 7px 12px 9px; flex-shrink: 0;
     }
-    .cop-term-input-row:focus-within { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,0.25); }
-    .cop-term-cwd { color: #38bdf8; font-family: ui-monospace, monospace; font-size: 11.5px; white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+    .cop-term-cwd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px;
+      white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0;
+    }
     .cop-term-input-row input {
-      flex: 1; background: transparent; border: 0; outline: none; color: #f8fafc;
-      font-family: ui-monospace, monospace; font-size: 12.5px; min-width: 0;
+      flex: 1; background: transparent; border: 0; outline: none; color: #f1f5f9;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; min-width: 0;
+      caret-color: #60a5fa;
     }
+    .cop-term-input-row input::placeholder { color: #475569; }
+    .cop-term-run-btn {
+      width: 24px; height: 24px; border-radius: 6px; border: 0; background: transparent;
+      color: #64748b; display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; flex-shrink: 0; transition: background 120ms ease, color 120ms ease;
+    }
+    .cop-term-run-btn:hover { background: rgba(59,130,246,0.16); color: #93c5fd; }
+    .cop-term-agent-ptr {
+      position: absolute; left: 24px; top: 48px; z-index: 6; pointer-events: none;
+      display: inline-flex; align-items: flex-start; gap: 2px;
+      opacity: 0; transform: translate3d(0, 0, 0) scale(0.92);
+      transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease;
+      filter: drop-shadow(0 2px 6px rgba(0,0,0,0.45));
+    }
+    .cop-term-shell.is-agent-driving .cop-term-agent-ptr { opacity: 0.9; transform: translate3d(0, 0, 0) scale(1); }
+    .cop-term-ptr-tag {
+      margin-top: 12px; margin-left: -2px; padding: 1px 5px; border-radius: 5px;
+      background: rgba(37,99,235,0.88); color: #eff6ff;
+      font-family: ui-monospace, SFMono-Regular, monospace; font-size: 9px; font-weight: 600;
+      letter-spacing: 0.02em; white-space: nowrap;
+    }
+
+    /* Live Browser Tab inside Workspace Drawer */
+    .cop-br-shell {
+      position: relative; flex: 1; min-height: 280px; display: flex; flex-direction: column; overflow: hidden;
+      background: #0d1117; border: 1px solid #1f2937; border-radius: 9px;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.03), 0 4px 16px rgba(15,23,42,0.12);
+      transition: border-color 200ms ease, box-shadow 200ms ease;
+    }
+    .cop-br-shell.is-agent-driving {
+      border-color: rgba(96,165,250,0.45);
+      box-shadow: 0 0 0 1px rgba(96,165,250,0.16), 0 10px 26px rgba(15,23,42,0.2);
+    }
+    .cop-br-shell.is-paused {
+      border-color: rgba(245,158,11,0.55);
+      box-shadow: 0 0 0 1px rgba(245,158,11,0.2), 0 10px 26px rgba(15,23,42,0.18);
+    }
+    .cop-br-top {
+      display: flex; align-items: center; gap: 3px; padding: 4px 6px;
+      background: #11161f; border-bottom: 1px solid #1e2633; flex-shrink: 0;
+    }
+    .cop-br-navbtn {
+      width: 22px; height: 22px; border-radius: 5px; border: 0; background: transparent;
+      color: #94a3b8; display: inline-flex; align-items: center; justify-content: center;
+      cursor: pointer; flex-shrink: 0; transition: background 120ms ease, color 120ms ease;
+    }
+    .cop-br-navbtn:hover { background: rgba(255,255,255,0.08); color: #f1f5f9; }
+    .cop-br-url {
+      flex: 1; min-width: 0; height: 24px; padding: 0 8px; border-radius: 6px;
+      border: 1px solid #263042; background: #0b1120; color: #e2e8f0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; outline: none;
+    }
+    .cop-br-url:focus { border-color: #3b82f6; }
+    .cop-br-tabs {
+      display: flex; align-items: center; gap: 3px; padding: 3px 6px; overflow-x: auto;
+      background: #0f141d; border-bottom: 1px solid #1e2633; flex-shrink: 0;
+    }
+    .cop-br-tab {
+      display: inline-flex; align-items: center; gap: 4px; max-width: 165px; padding: 2px 6px;
+      border-radius: 5px; background: transparent; border: 1px solid transparent;
+      color: #94a3b8; font-size: 10.5px; cursor: pointer; flex-shrink: 0;
+    }
+    .cop-br-tab.active { background: #1e293b; border-color: #334155; color: #f1f5f9; }
+    .cop-br-tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cop-br-tab-x {
+      display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px;
+      border-radius: 4px; font-size: 11px; line-height: 1; color: #64748b; margin-left: 2px;
+    }
+    .cop-br-tab-x:hover { background: rgba(255,255,255,0.12); color: #f8fafc; }
+    .cop-br-controls {
+      display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; min-width: 0; flex-shrink: 0;
+      overflow-x: auto; scrollbar-width: none;
+    }
+    .cop-br-controls::-webkit-scrollbar { display: none; }
+    .cop-br-ctl {
+      height: 22px; padding: 0 6px; border-radius: 6px; border: 1px solid #e2e8f0; background: #f8fafc;
+      color: #334155; font: inherit; font-size: 10.5px; font-weight: 500; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; flex-shrink: 0;
+      transition: all 120ms ease;
+    }
+    .cop-br-ctl.icon-only { width: 22px; padding: 0; justify-content: center; }
+    .cop-br-ctl:hover { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+    .cop-br-ctl.pause-on { background: #fffbeb; border-color: #fcd34d; color: #b45309; font-weight: 600; }
+    .cop-br-ctl.pause-on:hover { background: #fef3c7; }
+    .cop-br-cookie-chip {
+      font-size: 10px; color: #64748b; white-space: nowrap; flex-shrink: 0; padding: 0 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .cop-br-toast {
+      position: absolute; left: 8px; bottom: 8px; z-index: 8; max-width: calc(100% - 16px);
+      display: none; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px;
+      background: rgba(15,23,42,0.82); color: #f1f5f9; font-size: 10.5px; line-height: 1.3;
+      backdrop-filter: blur(6px); pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.22);
+    }
+    .cop-br-toast.show { display: inline-flex; }
+    .cop-br-toast.is-err { background: rgba(185,28,28,0.92); color: #fff; }
+    @media (max-width: 520px) {
+      .cop-ws-chip { display: none; }
+    }
+    .cop-br-stage {
+      position: relative; flex: 1; min-height: 220px; display: flex; align-items: center; justify-content: center;
+      background: #0b0f17; overflow: hidden; cursor: default; outline: none;
+    }
+    .cop-br-stage.has-frame {
+      background: #ffffff; cursor: pointer;
+    }
+    .cop-br-stage.has-frame:focus {
+      box-shadow: inset 0 0 0 2px rgba(59,130,246,0.55);
+    }
+    .cop-br-frame {
+      width: 100%; height: 100%; object-fit: contain; display: block; user-select: none; -webkit-user-drag: none;
+    }
+    .cop-br-empty {
+      display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center;
+      padding: 20px; color: #94a3b8; font-size: 12px;
+    }
+    .cop-br-ptr {
+      position: absolute; left: 50%; top: 50%; z-index: 7; pointer-events: none;
+      display: inline-flex; align-items: flex-start; gap: 2px;
+      opacity: 0; transition: left 360ms cubic-bezier(0.22,1,0.36,1), top 360ms cubic-bezier(0.22,1,0.36,1), opacity 220ms ease;
+      filter: drop-shadow(0 2px 6px rgba(0,0,0,0.42));
+      will-change: left, top, opacity;
+    }
+    .cop-br-shell.is-agent-driving .cop-br-ptr { opacity: 0.96; }
+    .cop-br-shell.is-paused .cop-br-ptr { opacity: 0 !important; }
+    .cop-br-banner {
+      display: none; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 5px 10px; background: rgba(245,158,11,0.14); border-bottom: 1px solid rgba(245,158,11,0.28);
+      color: #fde68a; font-size: 11px; flex-shrink: 0;
+    }
+    .cop-br-shell.is-paused .cop-br-banner { display: flex; }
+    .cop-br-state-pill {
+      display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 7px;
+      border-radius: 999px; font-family: ui-monospace, monospace; font-size: 9.5px;
+      color: #93c5fd; background: rgba(59,130,246,0.14); border: 1px solid rgba(96,165,250,0.25);
+      opacity: 0; pointer-events: none; transition: opacity 180ms ease; flex-shrink: 0;
+    }
+    .cop-br-shell.is-agent-driving .cop-br-state-pill { opacity: 1; }
 
     .cop-widget-card {
       margin: .75rem 0; border: 1px solid #cbd5e1; border-radius: 14px; overflow: hidden;
@@ -705,33 +1170,93 @@
       font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
       transition: all 140ms ease;
     }
-    .cop-plg-tab:hover { background: #f8fafc; border-color: #94a3b8; }
-    .cop-plg-tab.active {
-      background: #0f172a; color: #fff; border-color: #0f172a;
-      box-shadow: 0 2px 8px rgba(15,23,42,.15);
+    .cop-plg-tabs {
+      display: inline-flex; gap: 3px; padding: 4px; margin-bottom: 18px; max-width: 100%;
+      overflow-x: auto; scrollbar-width: none; background: #f1f5f9; border: 1px solid #e2e8f0;
+      border-radius: 11px;
     }
-    .cop-badge-tr { background: #f1f5f9; color: #334155; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px; text-transform: uppercase; }
-    .cop-badge-ready { background: #dcfce7; color: #166534; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; }
-    .cop-badge-err { background: #fee2e2; color: #b91c1c; font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 999px; }
-    .cop-mcp-tools-wrap { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-    .cop-mcp-tool-chip { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, monospace; padding: 1px 6px; border-radius: 5px; }
-    .cop-mcp-cfg { margin-top: 8px; padding: 10px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 9px; display: none; }
+    .cop-plg-tabs::-webkit-scrollbar { display: none; }
+    .cop-plg-tab {
+      display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border-radius: 8px;
+      border: 0; background: transparent; color: #475569; font: inherit; font-size: 12.5px;
+      font-weight: 500; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+      transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+    }
+    .cop-plg-tab:hover { color: #0f172a; background: rgba(255,255,255,0.55); }
+    .cop-plg-tab.active {
+      background: #ffffff; color: #0f172a; font-weight: 600;
+      box-shadow: 0 1px 4px rgba(15,23,42,.08), 0 0 0 1px rgba(15,23,42,.04);
+    }
+    .cop-switch {
+      position: relative; display: inline-flex; align-items: center; width: 34px; height: 20px;
+      flex-shrink: 0; cursor: pointer;
+    }
+    .cop-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+    .cop-switch span {
+      position: absolute; inset: 0; border-radius: 999px; background: #cbd5e1;
+      transition: background 160ms ease;
+    }
+    .cop-switch span::before {
+      content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px;
+      border-radius: 999px; background: #ffffff; box-shadow: 0 1px 3px rgba(15,23,42,.2);
+      transition: transform 160ms var(--ease-out);
+    }
+    .cop-switch input:checked + span { background: #2563eb; }
+    .cop-switch input:checked + span::before { transform: translateX(14px); }
+    .cop-badge-tr { background: #f1f5f9; color: #475569; font-size: 9.5px; font-weight: 700; padding: 2px 6px; border-radius: 5px; text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
+    .cop-badge-ready { background: #dcfce7; color: #166534; font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+    .cop-badge-err { background: #fee2e2; color: #b91c1c; font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+    .cop-mcp-tools-wrap { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+    .cop-mcp-tool-chip { background: #eff6ff; color: #1d4ed8; border: 1px solid #dbeafe; font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, monospace; padding: 2px 7px; border-radius: 6px; white-space: nowrap; }
+    .cop-mcp-cfg { margin-top: 10px; padding: 11px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; display: none; }
     .cop-mcp-cfg.open { display: block; animation: viewFadeIn 140ms var(--ease-out); }
+    .cop-conn-card {
+      background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px;
+      display: flex; flex-direction: column; gap: 12px;
+      box-shadow: 0 2px 10px rgba(15,23,42,.03);
+      transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+    .cop-conn-card:hover { border-color: #cbd5e1; box-shadow: 0 6px 18px rgba(15,23,42,.05); }
+    .cop-conn-actions {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      border-top: 1px solid #f1f5f9; padding-top: 11px; margin-top: auto;
+    }
+    .cop-conn-btn {
+      display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 11px;
+      border-radius: 8px; border: 1px solid #e2e8f0; background: #ffffff; color: #334155;
+      font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+      transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+    }
+    .cop-conn-btn:hover { background: #f8fafc; border-color: #cbd5e1; color: #0f172a; }
+    .cop-conn-btn.danger { color: #b91c1c; border-color: #fecaca; margin-left: auto; }
+    .cop-conn-btn.danger:hover { background: #fef2f2; border-color: #fca5a5; }
 
     .cop-mkt-box {
-      background: #ffffff; border: 1px solid #cbd5e1; border-radius: 13px; padding: 16px; margin-bottom: 20px;
-      box-shadow: 0 4px 16px rgba(15,23,42,.04);
+      background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 18px; margin-bottom: 18px;
+      box-shadow: 0 2px 12px rgba(15,23,42,.03);
     }
-    .cop-mkt-search-wrap { position: relative; margin-bottom: 10px; }
+    .cop-mkt-hdr {
+      display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;
+      margin-bottom: 14px;
+    }
+    .cop-mkt-ext-links {
+      display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px;
+    }
+    .cop-mkt-ext-links a {
+      color: #64748b; text-decoration: none; display: inline-flex; align-items: center; gap: 3px;
+      white-space: nowrap; transition: color 120ms ease;
+    }
+    .cop-mkt-ext-links a:hover { color: #2563eb; }
+    .cop-mkt-search-wrap { position: relative; margin-bottom: 12px; }
     .cop-mkt-input {
-      width: 100%; height: 42px; padding: 8px 36px 8px 38px; border-radius: 10px;
+      width: 100%; height: 42px; padding: 8px 36px 8px 38px; border-radius: 11px;
       border: 1px solid #cbd5e1; background: #f8fafc; font: inherit; font-size: 13.5px; color: #0f172a; outline: none;
       transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
     }
     .cop-mkt-input:focus { border-color: #2563eb; background: #ffffff; box-shadow: 0 0 0 3px rgba(37,99,235,0.12); }
     .cop-mkt-suggest {
       position: absolute; top: 46px; left: 0; right: 0; z-index: 40; background: #ffffff;
-      border: 1px solid #cbd5e1; border-radius: 10px; box-shadow: 0 12px 30px rgba(15,23,42,.14);
+      border: 1px solid #cbd5e1; border-radius: 11px; box-shadow: 0 12px 30px rgba(15,23,42,.14);
       max-height: 240px; overflow-y: auto; display: none;
     }
     .cop-mkt-suggest.open { display: block; animation: viewFadeIn 150ms var(--ease-out); }
@@ -741,20 +1266,66 @@
     }
     .cop-mkt-sug-item:last-child { border-bottom: 0; }
     .cop-mkt-sug-item:hover { background: #eff6ff; color: #1d4ed8; }
-    .cop-mkt-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
-    .cop-mkt-card {
-      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 11px; padding: 13px;
-      display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
-      transition: border-color 150ms ease, background 150ms ease, transform 140ms var(--ease-out);
+    .cop-mkt-toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      flex-wrap: wrap; margin-bottom: 16px;
     }
-    .cop-mkt-card:hover { border-color: #93c5fd; background: #ffffff; transform: translateY(-1px); }
-    .cop-mkt-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; color: #64748b; }
+    .cop-mkt-tags {
+      display: flex; gap: 6px; align-items: center; overflow-x: auto; scrollbar-width: none;
+      max-width: 100%; padding-bottom: 2px; flex: 1; min-width: 0;
+    }
+    .cop-mkt-tags::-webkit-scrollbar { display: none; }
+    .cop-topic-chip {
+      height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid #e2e8f0;
+      background: #f8fafc; color: #475569; font: inherit; font-size: 12px; font-weight: 500;
+      cursor: pointer; white-space: nowrap; flex-shrink: 0; transition: all 130ms ease;
+    }
+    .cop-topic-chip:hover { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+    .cop-seg {
+      display: inline-flex; padding: 3px; border-radius: 9px; background: #f1f5f9;
+      border: 1px solid #e2e8f0; gap: 2px; flex-shrink: 0;
+    }
+    .cop-seg button {
+      height: 24px; padding: 0 10px; border-radius: 6px; border: 0; background: transparent;
+      color: #475569; font: inherit; font-size: 11.5px; font-weight: 500; cursor: pointer;
+      white-space: nowrap; transition: all 130ms ease;
+    }
+    .cop-seg button:hover { color: #0f172a; }
+    .cop-seg button.active { background: #ffffff; color: #1d4ed8; font-weight: 600; box-shadow: 0 1px 3px rgba(15,23,42,.08); }
+    .cop-mkt-card {
+      background: #ffffff; border: 1px solid #e2e8f0; border-radius: 13px; padding: 14px;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 12px; min-width: 0;
+      transition: border-color 150ms ease, box-shadow 150ms ease, transform 140ms var(--ease-out);
+    }
+    .cop-mkt-card:hover { border-color: #93c5fd; box-shadow: 0 6px 18px rgba(37,99,235,.07); transform: translateY(-1px); }
+    .cop-mkt-desc {
+      font-size: 12px; color: #475569; line-height: 1.45; margin-bottom: 6px;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .cop-mkt-meta {
+      display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; font-size: 11px; color: #64748b; min-width: 0;
+    }
+    .cop-mkt-foot {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding-top: 10px; border-top: 1px solid #f1f5f9; min-width: 0;
+    }
+    .cop-mkt-cmd {
+      font-family: ui-monospace, SFMono-Regular, monospace; font-size: 10.5px; color: #64748b;
+      background: #f8fafc; border: 1px solid #f1f5f9; border-radius: 6px; padding: 3px 6px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1;
+    }
     .cop-badge-mcp { background: #f3e8ff; color: #7e22ce; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
     .cop-badge-inst { background: #dbeafe; color: #1d4ed8; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; }
 
-    .cop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-bottom: 20px; }
-    .cop-card { background: #fff; border: 1px solid var(--cop-border); border-radius: 11px; padding: 14px; transition: border-color 150ms ease, transform 150ms var(--ease-out); }
-    .cop-card:hover { border-color: #cbd5e1; transform: translateY(-1px); }
+    .cop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: 14px; margin-bottom: 20px; }
+    .cop-card { background: #fff; border: 1px solid var(--cop-border); border-radius: 13px; padding: 15px; transition: border-color 150ms ease, transform 150ms var(--ease-out); }
+    .cop-card:hover { border-color: #cbd5e1; }
+    @media (max-width: 640px) {
+      .cop-mkt-box { padding: 14px; border-radius: 13px; }
+      .cop-conn-btn.danger { margin-left: 0; }
+      .cop-seg { width: 100%; }
+      .cop-seg button { flex: 1; text-align: center; }
+    }
     .cop-tbl-wrap { background: #fff; border: 1px solid var(--cop-border); border-radius: 11px; overflow: auto; }
     .cop-tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
     .cop-tbl th, .cop-tbl td { padding: 8px 10px; border-bottom: 1px solid #f1f5f9; text-align: left; }
@@ -771,6 +1342,8 @@
       .cop-empty-heading h2 { font-size: 1.45rem; }
     }
   </style>
+  <link rel="stylesheet" href="https://ui.rohan.run.place/run-ui-loader.css?v=20261219">
+  <script src="https://ui.rohan.run.place/run-ui-loader.js?v=20261219" defer></script>
 </head>
 <body>
   <div class="cop-app">
@@ -837,6 +1410,9 @@
             </button>
             <div class="cop-model-menu" id="modelPickerMenu"></div>
           </div>
+          <button class="cop-global-search-btn" id="globalSearchBtn" type="button" onclick="openGlobalSearch()" title="Search chats, files, attachments & artifacts (Ctrl+K)">
+            <span class="gi">search</span>
+          </button>
         </div>
 
         <div class="cop-top-right">
@@ -860,6 +1436,7 @@
           </div>
           <div class="cop-composer-wrap">
             <div class="cop-composer">
+              <div class="cop-att-tray" id="composerAttTray" style="display:none"></div>
               <textarea id="promptBox" rows="1" placeholder="Ask MyAI" oninput="autoGrow(this);saveDraftText()" onkeydown="handlePromptKey(event)"></textarea>
               <div class="cop-composer-actions">
                 <div class="cop-composer-left">
@@ -883,14 +1460,14 @@
       <!-- VIEW: PLUGINS & SKILLS -->
       <section class="cop-view" id="view-plugins" style="display:none">
         <div class="cop-scroll" style="padding:20px clamp(14px,3vw,40px);overflow-y:auto">
-          <div class="cop-panel" id="pluginsContainer">Loading plugins &amp; skills…</div>
+          <div class="cop-panel" id="pluginsContainer" aria-busy="true"><div class="rui-skel-stack"><div class="rui-skel rui-skel-line"></div><div class="rui-skel rui-skel-line"></div><div class="rui-skel rui-skel-line is-short"></div></div></div>
         </div>
       </section>
 
       <!-- VIEW: ADMIN AUDIT -->
       <section class="cop-view" id="view-audit" style="display:none">
         <div class="cop-scroll" style="padding:20px clamp(14px,3vw,40px);overflow-y:auto">
-          <div class="cop-panel" id="auditContainer">Loading admin audit trail…</div>
+          <div class="cop-panel" id="auditContainer" aria-busy="true"><div class="rui-skel-stack"><div class="rui-skel rui-skel-line"></div><div class="rui-skel rui-skel-line"></div><div class="rui-skel rui-skel-line"></div><div class="rui-skel rui-skel-line is-short"></div></div></div>
         </div>
       </section>
     </div>
@@ -899,27 +1476,22 @@
     <!-- RIGHT IDE WORKSPACE (ff) TERMINAL & FILES DRAWER -->
     <aside class="cop-ws" id="wsDrawer">
       <div class="cop-ws-head">
-        <div style="min-width:0">
-          <div style="display:flex;align-items:center;gap:6px">
-            <strong style="font-size:13.5px" id="wsHeaderTitle">Workspace (ff)</strong>
-            <span class="cop-cap-tag" id="wsAiLivePill" style="display:none;font-size:10px;padding:1px 7px">AI Driving</span>
-          </div>
-          <div style="font-size:11px;color:#64748b" id="wsSubState">Connecting…</div>
-        </div>
-        <div style="display:flex;gap:4px;align-items:center">
-          <button class="cop-icon-btn" onclick="document.getElementById('wsDrawer').classList.toggle('wide')" title="Toggle wide workspace pane"><span class="gi gi-sm">open_in_full</span></button>
-          <button class="cop-icon-btn" onclick="toggleWsDrawer(false)" title="Close workspace drawer"><span class="gi">close</span></button>
-        </div>
-      </div>
-
-      <div class="cop-ws-tabs">
         <div class="cop-ws-tab-group">
-          <button class="cop-ws-tab active" id="wsTabBtn-term" onclick="switchWsTab('term')"><span class="gi gi-sm">terminal</span><span>Terminal</span></button>
-          <button class="cop-ws-tab" id="wsTabBtn-files" onclick="switchWsTab('files')"><span class="gi gi-sm">folder_open</span><span>Files</span></button>
+          <button class="cop-ws-tab active" id="wsTabBtn-term" onclick="switchWsTab('term')" title="Terminal"><span class="gi gi-sm">terminal</span><span>Terminal</span></button>
+          <button class="cop-ws-tab" id="wsTabBtn-browser" onclick="switchWsTab('browser')" title="Live Browser"><span class="gi gi-sm">public</span><span>Browser</span></button>
+          <button class="cop-ws-tab" id="wsTabBtn-files" onclick="switchWsTab('files')" title="Workspace Files"><span class="gi gi-sm">folder_open</span><span>Files</span></button>
         </div>
-        <label style="font-size:11px;color:#64748b;display:inline-flex;align-items:center;gap:4px;cursor:pointer" title="Automatically show live commands executed by MyAI">
-          <input type="checkbox" id="syncAiTermChk" checked /> <span>Sync AI</span>
-        </label>
+        <div class="cop-ws-head-right">
+          <span class="cop-cap-tag" id="wsAiLivePill" style="display:none;font-size:9.5px;padding:1px 5px">AI</span>
+          <span class="cop-ws-chip" id="wsHeaderChip" title="Workspace"><span class="cop-dot ok" id="wsHeaderDot" style="width:6px;height:6px;flex-shrink:0"></span><span id="wsHeaderTitle">ff</span></span>
+          <span id="wsSubState" style="display:none"></span>
+          <label class="cop-ws-sync" title="Auto-show live actions executed by MyAI">
+            <input type="checkbox" id="syncAiTermChk" checked /><span>Sync</span>
+          </label>
+          <a class="cop-icon-btn" style="width:24px;height:24px;text-decoration:none" href="load" target="_blank" rel="noopener" title="Workspace load &amp; health check"><span class="gi gi-sm">speed</span></a>
+          <button class="cop-icon-btn" style="width:24px;height:24px" onclick="document.getElementById('wsDrawer').classList.toggle('wide')" title="Expand / shrink panel"><span class="gi gi-sm">open_in_full</span></button>
+          <button class="cop-icon-btn" style="width:24px;height:24px" onclick="toggleWsDrawer(false)" title="Close panel"><span class="gi" style="font-size:16px">close</span></button>
+        </div>
       </div>
 
       <!-- TAB: TERMINAL -->
@@ -928,24 +1500,99 @@
           <button class="cop-term-qbtn" onclick="runWsCmd('ls -la')">ls -la</button>
           <button class="cop-term-qbtn" onclick="runWsCmd('df -h /config')">df -h</button>
           <button class="cop-term-qbtn" onclick="runWsCmd('ls -la /config/reports 2>/dev/null || echo no reports')">reports</button>
-          <button class="cop-term-qbtn" onclick="clearWsTerm()" style="margin-left:auto">Clear</button>
-          <button class="cop-term-qbtn" onclick="sendTermToAi()" title="Ask MyAI to analyze terminal output">Ask MyAI</button>
+          <button class="cop-term-qbtn" onclick="sendPtyRaw('\x03')" title="Send Ctrl+C interrupt" style="margin-left:auto">Ctrl+C</button>
+          <button class="cop-term-qbtn" onclick="startPtySession(true)" title="Restart interactive shell">Reset</button>
+          <button class="cop-term-qbtn" onclick="clearWsTerm()">Clear</button>
+          <button class="cop-term-qbtn" onclick="sendTermToAi()" title="Ask MyAI to analyze terminal output">Ask AI</button>
         </div>
-        <div class="cop-term-console" id="wsTermConsole">
-          <div class="cop-term-entry">
-            <div class="cop-term-cmd"><span class="cop-term-prompt">ff workspace terminal ready</span><span class="cop-term-ec ok">connected</span></div>
-            <pre class="cop-term-stdout">Run commands directly below, or ask MyAI to run tools in your ff container — live AI commands mirror right here.</pre>
+        <div class="cop-term-shell" id="wsTermShell">
+          <div class="cop-term-chrome">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0">
+              <span class="cop-term-dots"><i></i><i></i><i></i></span>
+              <span class="cop-term-title" id="wsTermTitle">interactive shell · /config</span>
+            </div>
+            <span class="cop-term-agent-pill" id="wsTermAgentPill"><span class="cop-term-agent-dot"></span><span>driven by agent</span></span>
+          </div>
+          <div class="cop-term-agent-ptr" id="wsTermAgentPtr" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+              <path d="M5.5 3.5L18.5 11.5L12.6 13.1L10.3 19.5L5.5 3.5Z" fill="#3b82f6" stroke="#eff6ff" stroke-width="1.6" stroke-linejoin="round"/>
+            </svg>
+            <span class="cop-term-ptr-tag">agent</span>
+          </div>
+          <div class="cop-term-console" id="wsTermConsole" onclick="if(!String(window.getSelection?.()||'').trim())document.getElementById('wsCmdInput')?.focus()">
+            <pre class="cop-term-pty" id="wsTermPtyOut"></pre>
+          </div>
+          <div class="cop-term-input-row" id="wsTermInputRow">
+            <span class="cop-term-cwd" id="wsCwdLabel" title="/config"><span class="cop-term-p-dir">~</span><span class="cop-term-p-sym"> $</span></span>
+            <span class="cop-term-secret-tag" id="wsSecretTag"><span class="gi" style="font-size:12px">lock</span><span>password</span></span>
+            <input id="wsCmdInput" type="text" autocomplete="off" spellcheck="false" placeholder="type command or reply to prompt…" onkeydown="handleTermKey(event)" />
+            <button class="cop-term-run-btn" type="button" onclick="runWsCmd()" title="Send Enter"><span class="gi" style="font-size:16px">keyboard_return</span></button>
           </div>
         </div>
-        <div class="cop-term-input-row">
-          <span class="cop-term-cwd" id="wsCwdLabel" title="/config">/config $</span>
-          <input id="wsCmdInput" placeholder="Enter command (ArrowUp/Down for history)…" onkeydown="handleTermKey(event)" />
-          <button class="cop-btn-primary" style="padding:5px 11px;font-size:12px" onclick="runWsCmd()"><span class="gi gi-sm">play_arrow</span></button>
+      </div>
+
+      <!-- TAB: LIVE AUTHENTICATED BROWSER -->
+      <div class="cop-ws-pane" id="wsPane-browser">
+        <div class="cop-br-controls">
+          <button class="cop-br-ctl" id="brPauseBtn" type="button" onclick="toggleBrowserPause()" title="Pause agent and take manual control"><span class="gi gi-sm">pan_tool</span><span>Take control</span></button>
+          <button class="cop-br-ctl" id="brSyncBtn" type="button" onclick="wsBrowserAction({op:'sync_profile', reopen:true, headed:false})" title="Copy cookies, localStorage & sessions from your active Firefox profile"><span class="gi gi-sm">sync</span><span>Sync</span></button>
+          <button class="cop-br-ctl" id="brHeadedBtn" type="button" onclick="wsBrowserAction({op:'toggle_headed'})" title="Toggle showing the browser window on your Selkies desktop"><span class="gi gi-sm">desktop_windows</span><span id="brHeadedTxt">Embedded</span></button>
+          <span class="cop-br-ctl" style="padding:0 2px;gap:1px" title="Embedded browser zoom (zoom out for a wider desktop view)">
+            <button type="button" style="border:0;background:transparent;color:inherit;cursor:pointer;padding:0 4px;font-size:12px;line-height:1" onclick="stepBrowserZoom(-1)" title="Zoom out (wider view)">−</button>
+            <span id="brZoomTxt" style="font-size:10px;min-width:26px;text-align:center;cursor:pointer;font-variant-numeric:tabular-nums" onclick="setBrowserZoom(60)" title="Reset to 60% far view">60%</span>
+            <button type="button" style="border:0;background:transparent;color:inherit;cursor:pointer;padding:0 4px;font-size:12px;line-height:1" onclick="stepBrowserZoom(1)" title="Zoom in">+</button>
+          </span>
+          <span style="flex:1"></span>
+          <button class="cop-br-ctl icon-only" type="button" onclick="wsBrowserAction({op:'swarm_toggle',mode:'toggle'})" title="Toggle Swarm Rebuild extension on current page"><span class="gi gi-sm">auto_awesome</span></button>
+          <span class="cop-br-cookie-chip" id="brCookieLine" title="Synced cookies from active Firefox profile"></span>
+          <button class="cop-br-ctl icon-only" id="brStopBtn" type="button" onclick="wsBrowserAction({op:'stop'})" title="Stop browser session"><span class="gi gi-sm">stop_circle</span></button>
+          <a class="cop-br-ctl icon-only" href="https://browser.rohan.run.place/" target="_blank" style="text-decoration:none" title="Open full Selkies desktop"><span class="gi gi-sm">open_in_new</span></a>
+        </div>
+        <div class="cop-br-shell" id="wsBrowserShell">
+          <div class="cop-br-top">
+            <button class="cop-br-navbtn" type="button" onclick="wsBrowserAction({op:'back'})" title="Back"><span class="gi gi-sm">arrow_back</span></button>
+            <button class="cop-br-navbtn" type="button" onclick="wsBrowserAction({op:'forward'})" title="Forward"><span class="gi gi-sm">arrow_forward</span></button>
+            <button class="cop-br-navbtn" type="button" onclick="wsBrowserAction({op:'reload'})" title="Reload"><span class="gi gi-sm">refresh</span></button>
+            <input class="cop-br-url" id="brUrlInput" placeholder="https://…" onkeydown="if(event.key==='Enter'){event.preventDefault();wsBrowserAction({op:'goto',url:this.value});}" />
+            <button class="cop-br-navbtn" type="button" onclick="wsBrowserAction({op:'tabs',action:'new'})" title="New tab"><span class="gi gi-sm">add</span></button>
+            <span class="cop-br-state-pill" id="brAgentPill"><span class="cop-term-agent-dot"></span><span>agent</span></span>
+          </div>
+          <div class="cop-br-tabs" id="brTabsBar" style="display:none"></div>
+          <div class="cop-br-banner">
+            <span><strong>Paused</strong> — you have control of the browser</span>
+            <button type="button" class="cop-br-ctl" style="height:20px;font-size:10.5px;background:#fff;border-color:#fcd34d;color:#92400e" onclick="toggleBrowserPause()">Resume agent</button>
+          </div>
+          <div class="cop-br-stage" id="brStage" tabindex="0" onclick="onBrStageClick(event)" onwheel="onBrStageWheel(event)" onkeydown="onBrStageKeydown(event)" onpaste="onBrStagePaste(event)">
+            <div class="cop-br-empty" id="brEmpty">
+              <span class="gi" style="font-size:34px;color:#475569">public</span>
+              <div style="color:#cbd5e1;font-weight:600">Fast Embedded Browser</div>
+              <div style="max-width:265px;line-height:1.45">Lightweight Chromium with live streaming &amp; instant cookie sync from your active Firefox profile. Click inside to browse, type &amp; paste directly.</div>
+              <div style="display:flex;gap:6px;margin-top:4px">
+                <button type="button" class="cop-btn-primary" style="padding:5px 12px;font-size:11.5px" onclick="event.stopPropagation();wsBrowserAction({op:'sync_profile',reopen:true,headed:false})"><span class="gi gi-sm">sync</span><span>Load Firefox &amp; Start</span></button>
+              </div>
+            </div>
+            <img class="cop-br-frame" id="brFrameImg" style="display:none" alt="Live browser view" />
+            <div class="cop-br-ptr" id="brAgentPtr" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                <path d="M5.5 3.5L18.5 11.5L12.6 13.1L10.3 19.5L5.5 3.5Z" fill="#3b82f6" stroke="#eff6ff" stroke-width="1.6" stroke-linejoin="round"/>
+              </svg>
+              <span class="cop-term-ptr-tag">agent</span>
+            </div>
+            <div class="cop-br-toast" id="brToast"></div>
+          </div>
         </div>
       </div>
 
       <!-- TAB: FILES, MARKDOWN/MERMAID, PDF, IMAGE & AUDIO VIEWER -->
       <div class="cop-ws-pane" id="wsPane-files">
+        <div class="cop-ws-search-wrap" id="wsSearchWrap">
+          <div class="cop-ws-search-box">
+            <span class="gi gi-sm" style="color:#94a3b8;flex-shrink:0">search</span>
+            <input id="wsSearchInput" type="text" autocomplete="off" spellcheck="false" placeholder="Search files across workspace…" oninput="onWsSearchInput(this.value)" onfocus="onWsSearchFocus()" onkeydown="onWsSearchKey(event)" />
+            <button class="cop-ws-search-clr" id="wsSearchClrBtn" type="button" title="Clear search" onclick="clearWsSearch()"><span class="gi" style="font-size:14px">close</span></button>
+          </div>
+          <div class="cop-ws-suggest" id="wsSearchSuggest"></div>
+        </div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
           <div class="mono" style="font-size:12px;font-weight:700;color:#334155;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" id="wsCurPath">/config</div>
           <div style="display:flex;gap:5px">
@@ -953,7 +1600,7 @@
             <button class="cop-pill-btn" onclick="loadWsFiles(WS_CUR_PATH)"><span class="gi gi-sm">refresh</span></button>
           </div>
         </div>
-        <div class="cop-ws-files" id="wsFilesList" style="height:170px;flex:0 0 auto">Loading files…</div>
+        <div class="cop-ws-files" id="wsFilesList" style="height:170px;flex:0 0 auto" aria-busy="true"><div class="rui-skel-stack"><div class="rui-skel rui-skel-line"></div><div class="rui-skel rui-skel-line"></div><div class="rui-skel rui-skel-line"></div><div class="rui-skel rui-skel-line is-short"></div></div></div>
         <div class="cop-resizer-h" id="wsFilesResizer" title="Drag to resize file list height"></div>
         <div id="wsEditorWrap" class="cop-ws-viewer" style="display:none">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 10px;border-bottom:1px solid #e2e8f0;background:#f8fafc">
@@ -961,7 +1608,7 @@
             <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
               <button class="cop-pill-btn" id="wsModeToggleBtn" style="display:none" onclick="toggleWsMdMode()"><span class="gi gi-sm">edit</span><span>Edit</span></button>
               <a class="cop-pill-btn" id="wsRawOpenLink" href="#" target="_blank" style="text-decoration:none" title="Open raw in new tab"><span class="gi gi-sm">open_in_new</span></a>
-              <button class="cop-pill-btn" onclick="askAiAboutWsFile()"><span class="gi gi-sm">smart_toy</span><span>Ask MyAI</span></button>
+              <button class="cop-pill-btn" onclick="askAiAboutWsFile()" title="Attach this file to your prompt"><span class="gi gi-sm">attach_file</span><span>Attach</span></button>
               <button class="cop-btn-primary" id="wsSaveBtn" style="padding:4px 9px;font-size:11.5px" onclick="saveWsFile()"><span class="gi gi-sm">save</span><span>Save</span></button>
               <button class="cop-pill-btn" onclick="document.getElementById('wsEditorWrap').style.display='none'"><span class="gi gi-sm">close</span></button>
             </div>
@@ -971,6 +1618,31 @@
         </div>
       </div>
     </aside>
+  </div>
+
+  <!-- GLOBAL SPOTLIGHT & AI SEMANTIC SEARCH OVERLAY -->
+  <div class="cop-spot-overlay" id="globalSearchOverlay" onclick="if (event.target === this) closeGlobalSearch()">
+    <div class="cop-spot-modal" role="dialog" aria-modal="true" aria-label="Search chats, files, attachments and artifacts">
+      <div class="cop-spot-input-row">
+        <span class="gi" style="color:#2563eb;flex-shrink:0">search</span>
+        <input id="globalSearchInput" type="text" autocomplete="off" spellcheck="false" placeholder="Search chats, files, attachments, artifacts — or type a full prompt & hit Enter…" oninput="onGlobalSearchInput(this.value)" onkeydown="onGlobalSearchKey(event)" />
+        <button class="cop-ws-search-clr" id="globalSearchClrBtn" type="button" title="Clear" onclick="clearGlobalSearch()"><span class="gi" style="font-size:15px">close</span></button>
+        <button class="cop-spot-ai-btn" type="button" onclick="runGlobalAiSearch()" title="Ask AI to semantically search all past chats & files"><span class="gi gi-sm">auto_awesome</span><span>Ask AI</span></button>
+        <span class="cop-spot-kbd">ESC</span>
+      </div>
+      <div class="cop-spot-tabs" id="globalSearchTabs">
+        <button class="cop-spot-tab active" data-kind="all" onclick="setGlobalSearchKind('all')"><span>All</span><span class="cop-spot-cnt" id="gsCnt-all">0</span></button>
+        <button class="cop-spot-tab" data-kind="chats" onclick="setGlobalSearchKind('chats')"><span>Chats</span><span class="cop-spot-cnt" id="gsCnt-chats">0</span></button>
+        <button class="cop-spot-tab" data-kind="files" onclick="setGlobalSearchKind('files')"><span>Files</span><span class="cop-spot-cnt" id="gsCnt-files">0</span></button>
+        <button class="cop-spot-tab" data-kind="attachments" onclick="setGlobalSearchKind('attachments')"><span>Attachments</span><span class="cop-spot-cnt" id="gsCnt-attachments">0</span></button>
+        <button class="cop-spot-tab" data-kind="artifacts" onclick="setGlobalSearchKind('artifacts')"><span>Artifacts</span><span class="cop-spot-cnt" id="gsCnt-artifacts">0</span></button>
+      </div>
+      <div class="cop-spot-body" id="globalSearchBody"></div>
+      <div class="cop-spot-foot">
+        <span><span class="cop-spot-kbd">↑↓</span> navigate · <span class="cop-spot-kbd">↵</span> open or AI search · <span class="cop-spot-kbd">Ctrl+K</span> toggle</span>
+        <span id="globalSearchModeHint">Instant search across your workspace & history</span>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -1024,7 +1696,15 @@
       const open = force === undefined ? !el.classList.contains('open') : force;
       el.classList.toggle('open', open);
       document.getElementById('wsResizer')?.classList.toggle('hidden', !open);
-      if (open) loadWsFiles('/config');
+      if (open) {
+        loadWsFiles('/config');
+        if (document.getElementById('wsPane-term')?.classList.contains('active')) {
+          startPtySession(false);
+        }
+      } else {
+        stopPtyPoll();
+        stopBrowserPolling();
+      }
     }
 
     async function api(url, opts) {
@@ -1278,6 +1958,108 @@
       const uid = (ME && ME.user) || 'user';
       return `myai_active_chat_${uid}`;
     }
+    function draftAttStorageKey(sid) {
+      const uid = (ME && ME.user) || 'user';
+      return `myai_draft_att_${uid}_${sid || 'new'}`;
+    }
+    let PENDING_ATTACHMENTS = [];
+    function formatFileBytes(n) {
+      const v = Number(n) || 0;
+      if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(1) + ' MB';
+      if (v >= 1024) return (v / 1024).toFixed(1) + ' KB';
+      return v + ' B';
+    }
+    function wsAttSubtitle(a) {
+      const p = String(a?.path || '');
+      const parts = p.split('/'); parts.pop();
+      const dir = parts.join('/') || '/config';
+      const ext = String(a?.name || p).includes('.') ? String(a?.name || p).split('.').pop().toUpperCase() : (a?.kind || 'FILE').toUpperCase();
+      return `${ext}${a?.size ? ' · ' + formatFileBytes(a.size) : ''} · ${dir}`;
+    }
+    function renderAttCardHtml(a, idx, removable) {
+      const name = a.name || String(a.path || '').split('/').pop() || 'file';
+      const [ico, col] = wsFileIcon(name, false);
+      const rmBtn = removable
+        ? `<button class="cop-att-rm" type="button" title="Remove attachment" onclick="event.stopPropagation();removePendingAttachment(${idx})"><span class="gi" style="font-size:15px">close</span></button>`
+        : '';
+      return `<div class="cop-att-card" data-att-path="${esc(a.path)}" title="${esc(a.path)} — click to preview" onclick="openWsFile(${esc(JSON.stringify(a.path))})">
+        <span class="cop-att-ico"><span class="gi" style="font-size:19px;color:${col}">${ico}</span></span>
+        <span class="cop-att-meta">
+          <span class="cop-att-name">${esc(name)}</span>
+          <span class="cop-att-sub">${esc(wsAttSubtitle(a))}</span>
+        </span>
+        ${rmBtn}
+      </div>`;
+    }
+    function renderComposerAttachments() {
+      const tray = document.getElementById('composerAttTray');
+      const box = document.getElementById('promptBox');
+      if (!tray) return;
+      if (!PENDING_ATTACHMENTS.length) {
+        tray.style.display = 'none';
+        tray.innerHTML = '';
+        if (box) box.placeholder = 'Ask MyAI';
+        return;
+      }
+      tray.style.display = 'flex';
+      tray.innerHTML = PENDING_ATTACHMENTS.map((a, i) => renderAttCardHtml(a, i, true)).join('');
+      if (box) box.placeholder = PENDING_ATTACHMENTS.length === 1 ? 'Ask about this file…' : `Ask about these ${PENDING_ATTACHMENTS.length} files…`;
+    }
+    function saveDraftAttachments() {
+      try {
+        const k = draftAttStorageKey(ACTIVE_CHAT);
+        if (PENDING_ATTACHMENTS.length) localStorage.setItem(k, JSON.stringify(PENDING_ATTACHMENTS));
+        else localStorage.removeItem(k);
+      } catch {}
+    }
+    function restoreDraftAttachments(sid) {
+      try {
+        const raw = localStorage.getItem(draftAttStorageKey(sid)) || '[]';
+        const parsed = JSON.parse(raw);
+        PENDING_ATTACHMENTS = Array.isArray(parsed) ? parsed.filter(a => a && a.path) : [];
+      } catch {
+        PENDING_ATTACHMENTS = [];
+      }
+      renderComposerAttachments();
+    }
+    function clearDraftAttachments(sid) {
+      try { localStorage.removeItem(draftAttStorageKey(sid)); } catch {}
+    }
+    function attachWsFileToPrompt(meta) {
+      const p = String(meta?.path || '').trim();
+      if (!p) return;
+      const existing = PENDING_ATTACHMENTS.find(a => a.path === p);
+      if (existing) {
+        const el = [...document.querySelectorAll('#composerAttTray .cop-att-card')].find(x => x.dataset.attPath === p);
+        if (el) { el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); setTimeout(() => el.classList.remove('pulse'), 600); }
+        switchView('chat');
+        document.getElementById('promptBox')?.focus();
+        return;
+      }
+      if (PENDING_ATTACHMENTS.length >= 10) {
+        alert('You can attach up to 10 workspace files per message.');
+        return;
+      }
+      const name = meta.name || p.split('/').pop() || 'file';
+      PENDING_ATTACHMENTS.push({
+        path: p,
+        name,
+        size: Number(meta.size) || 0,
+        kind: meta.kind || '',
+        mime: meta.mime || '',
+        source: 'workspace',
+      });
+      renderComposerAttachments();
+      saveDraftAttachments();
+      switchView('chat');
+      const box = document.getElementById('promptBox');
+      if (box) box.focus();
+    }
+    function removePendingAttachment(idx) {
+      PENDING_ATTACHMENTS.splice(idx, 1);
+      renderComposerAttachments();
+      saveDraftAttachments();
+    }
     function saveDraftText() {
       try {
         const val = document.getElementById('promptBox')?.value || '';
@@ -1294,9 +2076,11 @@
         box.value = val;
         autoGrow(box);
       } catch {}
+      restoreDraftAttachments(sid);
     }
     function clearDraftText(sid) {
       try { localStorage.removeItem(draftStorageKey(sid)); } catch {}
+      clearDraftAttachments(sid);
     }
     function setActiveChatLocation(sid) {
       ACTIVE_CHAT = sid || null;
@@ -1364,8 +2148,13 @@
       if (ME.capabilities?.audit) document.getElementById('navBtn-audit').style.display = 'flex';
 
       const ws = ME.workspace || {};
-      document.getElementById('wsHeaderTitle').textContent = ws.container || 'Workspace';
-      document.getElementById('wsSubState').textContent = `State: ${ws.state || 'unknown'} · root ${ws.root || '/config'}`;
+      document.getElementById('wsHeaderTitle').textContent = ws.container || 'ff';
+      const wsInfoTxt = `State: ${ws.state || 'unknown'} · root ${ws.root || '/config'}`;
+      document.getElementById('wsSubState').textContent = wsInfoTxt;
+      const wsChip = document.getElementById('wsHeaderChip');
+      if (wsChip) wsChip.title = `${ws.container || 'Workspace'} · ${wsInfoTxt}`;
+      const wsHDot = document.getElementById('wsHeaderDot');
+      if (wsHDot) wsHDot.className = 'cop-dot ' + (ws.state === 'running' ? 'ok' : 'warn');
       document.getElementById('wsPillTxt').textContent = ws.container || 'ff';
       document.getElementById('wsDot').className = 'cop-dot ' + (ws.state === 'running' ? 'ok' : 'warn');
 
@@ -1391,7 +2180,7 @@
 
     function tierSvg(theme) {
       const k = ['auto', 'coding', 'fast', 'reasoning', 'vision', 'paid'].includes(theme) ? theme : 'auto';
-      return `<img src="icons/tier-${k}.svg" alt="${esc(k)}" />`;
+      return `<img src="icons/tier-${k}.webp?v=2" onerror="this.onerror=null;this.src='icons/tier-${k}.svg'" alt="${esc(k)}" />`;
     }
 
     function toggleModelMenu(ev) {
@@ -1490,7 +2279,7 @@
       document.getElementById('promptBox').focus();
     }
 
-    async function openChat(sid, animateLastId) {
+    async function openChat(sid, animateLastId, focusMsgId) {
       closeSidebarIfOverlay(false);
       switchView('chat');
       setActiveChatLocation(sid);
@@ -1500,6 +2289,14 @@
       }
       renderMessages(d.messages || []);
       restoreDraftText(sid);
+      if (focusMsgId) {
+        const fEl = document.getElementById('msg-' + focusMsgId);
+        if (fEl) {
+          fEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          fEl.classList.remove('search-flash'); void fEl.offsetWidth; fEl.classList.add('search-flash');
+          setTimeout(() => fEl.classList.remove('search-flash'), 1900);
+        }
+      }
       if (animateLastId) {
         const el = document.getElementById('msg-' + animateLastId);
         if (el) revealBubbleWithBlueStars(el);
@@ -1587,11 +2384,12 @@
     }
     async function submitEditedMsg(mid) {
       const txt = (document.getElementById('edit-ta-' + mid)?.value || '').trim();
-      if (!txt || BUSY) return;
+      const prevAtts = MSG_MAP.get(mid)?.attachments || [];
+      if ((!txt && !prevAtts.length) || BUSY) return;
       const row = document.getElementById('msg-' + mid);
       while (row && row.nextElementSibling) row.nextElementSibling.remove();
       row?.remove();
-      await streamPrompt(txt, mid);
+      await streamPrompt(txt, mid, null, prevAtts);
     }
     async function retryLastUserMsg(uid) {
       const uMsg = MSG_MAP.get(uid);
@@ -1599,7 +2397,7 @@
       const uRow = document.getElementById('msg-' + uid);
       while (uRow && uRow.nextElementSibling) uRow.nextElementSibling.remove();
       uRow?.remove();
-      await streamPrompt(uMsg.content, uid);
+      await streamPrompt(uMsg.content, uid, null, uMsg.attachments || []);
     }
 
     async function regenerateFromAssistant(aid) {
@@ -1615,7 +2413,7 @@
       const uRow = document.getElementById('msg-' + userMid);
       while (uRow && uRow.nextElementSibling) uRow.nextElementSibling.remove();
       uRow?.remove();
-      await streamPrompt(uMsg.content, userMid);
+      await streamPrompt(uMsg.content, userMid, null, uMsg.attachments || []);
     }
 
     function renderMessages(msgs) {
@@ -1643,12 +2441,16 @@
       if (!MSG_ORDER.includes(mid)) MSG_ORDER.push(mid);
 
       if (m.role === 'user') {
+        const atts = Array.isArray(m.attachments) ? m.attachments : [];
+        const attsHtml = atts.length ? `<div class="cop-msg-atts">${atts.map((a, i) => renderAttCardHtml(a, i, false)).join('')}</div>` : '';
+        const bubbleHtml = (m.content || '').trim() ? `<div class="cop-bubble">${esc(m.content)}</div>` : '';
         return `<div class="cop-msg user" id="msg-${esc(mid)}">
           <img class="cop-msg-ava" src="${esc((ME?.avatar_url || 'api/avatar/user').replace(/^\//,''))}" alt="" />
           <div class="cop-msg-body">
-            <div class="cop-bubble">${esc(m.content)}</div>
+            ${attsHtml}
+            ${bubbleHtml}
             <div class="cop-msg-actions">
-              <button class="cop-act-btn" type="button" onclick="copyMsgById('${esc(mid)}', this)"><span class="gi gi-sm">content_copy</span><span>Copy</span></button>
+              ${(m.content || '').trim() ? `<button class="cop-act-btn" type="button" onclick="copyMsgById('${esc(mid)}', this)"><span class="gi gi-sm">content_copy</span><span>Copy</span></button>` : ''}
               <button class="cop-act-btn" type="button" onclick="startEditMsg('${esc(mid)}')"><span class="gi gi-sm">edit</span><span>Edit</span></button>
             </div>
           </div>
@@ -1735,6 +2537,19 @@
       const bccStr = String(d.bcc || d.bcc_addrs || '');
       const subj = String(d.subject || '(no subject)');
       const bodyMd = String(d.body_md || '');
+      const atts = Array.isArray(d.attachments) ? d.attachments : [];
+      const attsStr = atts.map(a => a.path || '').filter(Boolean).join(', ');
+      const draftAttChipsHtml = atts.length
+        ? `<div id="drf-pv-atts-row-${esc(id)}" style="padding:10px 16px;border-top:1px solid #f1f5f9;background:#f8fafc;display:flex;flex-wrap:wrap;gap:7px;align-items:center">
+             <span style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#64748b;display:inline-flex;align-items:center;gap:4px"><span class="gi" style="font-size:13px">attach_file</span><span>${atts.length} attachment${atts.length===1?'':'s'}</span></span>
+             ${atts.map((a, idx) => {
+               const an = a.name || String(a.path || '').split('/').pop() || 'file';
+               const [ico, col] = wsFileIcon(an, false);
+               const rm = (!sent && !disc) ? `<button type="button" class="cop-att-rm" style="width:16px;height:16px" title="Remove attachment" onclick="event.stopPropagation();removeDraftAttachment('${esc(id)}', ${idx})"><span class="gi" style="font-size:12px">close</span></button>` : '';
+               return `<span class="cop-att-card" style="padding:4px 8px;border-radius:9px;gap:6px;background:#fff" onclick="openWsFile(${esc(JSON.stringify(a.path))})" title="${esc(a.path)} — click to preview"><span class="gi gi-sm" style="color:${col}">${ico}</span><span style="font-size:11.5px;font-weight:600;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(an)}</span><span style="font-size:10px;color:#64748b">${formatFileBytes(a.size || 0)}</span>${rm}</span>`;
+             }).join('')}
+           </div>`
+        : `<div id="drf-pv-atts-row-${esc(id)}" style="display:none"></div>`;
 
       const fromProf = d.from_profile || (ME ? {
         user_id: ME.user, name: ME.full_name, email: ME.email, role: ME.role,
@@ -1778,6 +2593,7 @@
             <div id="drf-pv-body-${esc(id)}">${renderMd(bodyMd)}</div>
             ${(!hasSig && ME) ? `<div class="cop-draft-sig"><div>Best regards,</div><strong>${esc(ME.full_name)}</strong><div>${esc(ME.role || '')} &middot; ${esc(ME.email || '')}</div></div>` : ''}
           </div>
+          ${draftAttChipsHtml}
         </div>
 
         <div id="drf-editor-${esc(id)}" style="display:none;margin-bottom:10px;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:11px">
@@ -1787,7 +2603,8 @@
             <div class="cop-draft-field"><label>Bcc</label><input id="drf-bcc-${esc(id)}" placeholder="optional" value="${esc(bccStr)}" ${sent || disc ? 'disabled' : ''} /></div>
           </div>
           <div class="cop-draft-field"><label>Subject</label><input id="drf-sub-${esc(id)}" value="${esc(subj)}" ${sent || disc ? 'disabled' : ''} /></div>
-          <div class="cop-draft-field" style="margin-bottom:0"><label>Message Body (Markdown)</label><textarea id="drf-body-${esc(id)}" rows="6" ${sent || disc ? 'disabled' : ''}>${esc(bodyMd)}</textarea></div>
+          <div class="cop-draft-field"><label>Attachments (comma-separated workspace paths under /config/...)</label><input id="drf-atts-${esc(id)}" placeholder="/config/reports/feedback.pdf" value="${esc(attsStr)}" ${sent || disc ? 'disabled' : ''} /></div>
+          <div class="cop-draft-field" style="margin-bottom:0"><label>Message Body (Markdown — tables, lists, links &amp; images supported)</label><textarea id="drf-body-${esc(id)}" rows="6" ${sent || disc ? 'disabled' : ''}>${esc(bodyMd)}</textarea></div>
         </div>
 
         ${(!sent && !disc)
@@ -1840,6 +2657,19 @@
       }
     }
 
+    function removeDraftAttachment(did, idx) {
+      const inp = document.getElementById('drf-atts-' + did);
+      if (!inp) return;
+      const list = inp.value.split(',').map(s => s.trim()).filter(Boolean);
+      list.splice(idx, 1);
+      inp.value = list.join(', ');
+      const row = document.getElementById('drf-pv-atts-row-' + did);
+      if (!row) return;
+      const cards = row.querySelectorAll('.cop-att-card');
+      if (cards[idx]) cards[idx].remove();
+      if (!row.querySelectorAll('.cop-att-card').length) row.style.display = 'none';
+    }
+
     async function confirmSendDraft(did) {
       const card = document.getElementById('draft-' + did);
       const btn = card.querySelector('.cop-btn-primary');
@@ -1849,10 +2679,12 @@
       const bcc = document.getElementById('drf-bcc-' + did)?.value || '';
       const subject = document.getElementById('drf-sub-' + did)?.value || '';
       const body_md = document.getElementById('drf-body-' + did)?.value || '';
+      const attsRaw = document.getElementById('drf-atts-' + did)?.value || '';
+      const attachments = attsRaw.split(',').map(s => s.trim()).filter(Boolean);
       try {
         const res = await api('api/drafts/' + encodeURIComponent(did) + '/send', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ to, cc, bcc, subject, body_md }),
+          body: JSON.stringify({ to, cc, bcc, subject, body_md, attachments }),
         });
         card.outerHTML = renderDraftCard({ ...res, id: did, body_md });
         loadInboxSummary();
@@ -1869,13 +2701,16 @@
     async function sendPrompt() {
       const box = document.getElementById('promptBox');
       const text = box.value.trim();
-      if (!text || BUSY) return;
+      const atts = PENDING_ATTACHMENTS.slice();
+      if ((!text && !atts.length) || BUSY) return;
       const draftKeyChat = ACTIVE_CHAT;
       await streamPrompt(text, '', () => {
         box.value = '';
         autoGrow(box);
+        PENDING_ATTACHMENTS = [];
+        renderComposerAttachments();
         clearDraftText(draftKeyChat);
-      });
+      }, atts);
     }
 
     async function consumeSseResponse(resp, liveRow) {
@@ -1893,50 +2728,79 @@
         scrollEl.scrollTop = scrollEl.scrollHeight;
       };
 
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '', finalPayload = null;
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const frames = buf.split('\n\n');
-        buf = frames.pop() || '';
-        for (const frame of frames) {
-          let ev = 'message', dataStr = '';
-          for (const line of frame.split('\n')) {
-            if (line.startsWith('event:')) ev = line.slice(6).trim();
-            else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
-          }
-          if (!dataStr) continue;
-          const data = JSON.parse(dataStr);
-          if (ev === 'run' || ev === 'session') {
-            if (data.session_id) setActiveChatLocation(data.session_id);
-          } else if (ev === 'status') {
-            liveStatusWrap.innerHTML = `<div class="cld-thinking-pill"><span class="cld-state-ico running" style="width:14px;height:14px"></span><span class="cld-shimmer-txt">${esc(data.text || 'Thinking…')}</span></div>`;
-          } else if (ev === 'tool_start') {
-            if (!liveTrace.some(x => x.id === data.id)) {
-              liveTrace.push({ ...data, status: 'running' });
+      let currentResp = resp;
+      let runId = '';
+      let evCount = 0;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const reader = currentResp.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = '', finalPayload = null;
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const frames = buf.split('\n\n');
+          buf = frames.pop() || '';
+          for (const frame of frames) {
+            let ev = 'message', dataStr = '';
+            for (const line of frame.split('\n')) {
+              if (line.startsWith('event:')) ev = line.slice(6).trim();
+              else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
+            }
+            if (!dataStr) continue;
+            const data = JSON.parse(dataStr);
+            if (ev === 'run') {
+              if (data.run_id) runId = data.run_id;
+              if (data.session_id) setActiveChatLocation(data.session_id);
+              continue;
+            }
+            evCount += 1;
+            if (ev === 'session') {
+              if (data.session_id) setActiveChatLocation(data.session_id);
+            } else if (ev === 'status') {
+              liveStatusWrap.innerHTML = `<div class="cld-thinking-pill"><span class="cld-state-ico running" style="width:14px;height:14px"></span><span class="cld-shimmer-txt">${esc(data.text || 'Thinking…')}</span></div>`;
+            } else if (ev === 'tool_start') {
+              if (!liveTrace.some(x => x.id === data.id)) {
+                liveTrace.push({ ...data, status: 'running' });
+                updateLiveTools();
+                if (data.name === 'workspace_exec') onAiTermStart(data);
+                if (data.name && data.name.startsWith('browser_')) onAiBrowserStart(data);
+              }
+            } else if (ev === 'tool_end') {
+              const idx = liveTrace.findIndex(x => x.id === data.id);
+              if (idx !== -1) liveTrace[idx] = data; else liveTrace.push(data);
               updateLiveTools();
-              if (data.name === 'workspace_exec') onAiTermStart(data);
+              if (!seenEnds.has(data.id)) {
+                seenEnds.add(data.id);
+                if (data.name === 'workspace_exec') onAiTermEnd(data);
+                if (data.name && data.name.startsWith('browser_')) onAiBrowserEnd(data);
+                if (data.name === 'workspace_write_file' && document.getElementById('wsDrawer').classList.contains('open')) loadWsFiles(WS_CUR_PATH);
+              }
+            } else if (ev === 'done') {
+              finalPayload = data;
+            } else if (ev === 'error') {
+              throw new Error(data.error || 'MyAI error');
             }
-          } else if (ev === 'tool_end') {
-            const idx = liveTrace.findIndex(x => x.id === data.id);
-            if (idx !== -1) liveTrace[idx] = data; else liveTrace.push(data);
-            updateLiveTools();
-            if (!seenEnds.has(data.id)) {
-              seenEnds.add(data.id);
-              if (data.name === 'workspace_exec') onAiTermEnd(data);
-              if (data.name === 'workspace_write_file' && document.getElementById('wsDrawer').classList.contains('open')) loadWsFiles(WS_CUR_PATH);
-            }
-          } else if (ev === 'done') {
-            finalPayload = data;
-          } else if (ev === 'error') {
-            throw new Error(data.error || 'MyAI error');
           }
         }
+        if (finalPayload) return finalPayload;
+        // Stream ended without a terminal `done` event (proxy/network drop).
+        // Reconnect once to the active background run and resume after the last event we saw.
+        if (attempt === 0 && runId) {
+          liveStatusWrap.innerHTML = `<div class="cld-thinking-pill"><span class="cld-state-ico running" style="width:14px;height:14px"></span><span class="cld-shimmer-txt">Connection dropped — reconnecting to finish the response…</span></div>`;
+          let r;
+          try {
+            r = await fetch('api/runs/' + encodeURIComponent(runId) + '/stream?after=' + evCount);
+          } catch (e) {
+            throw new Error('Connection lost while the assistant was working, and reconnect failed: ' + e.message);
+          }
+          if (!r.ok) throw new Error(`Connection lost and could not resume the run (HTTP ${r.status})`);
+          currentResp = r;
+          continue;
+        }
+        throw new Error('The response stream ended before completion. Please retry or type "continue".');
       }
-      return finalPayload;
+      throw new Error('The response stream ended before completion. Please retry or type "continue".');
     }
 
     function createLiveRow() {
@@ -1981,8 +2845,9 @@
       }
     }
 
-    async function streamPrompt(text, editMessageId, onAccepted) {
-      if (!text || BUSY) return;
+    async function streamPrompt(text, editMessageId, onAccepted, attachments) {
+      const atts = Array.isArray(attachments) ? attachments : [];
+      if ((!text && !atts.length) || BUSY) return;
       BUSY = true;
       const sbtn = document.getElementById('sendBtn');
       sbtn.disabled = true;
@@ -1991,13 +2856,13 @@
       document.getElementById('chatStage').classList.remove('is-empty');
       const stream = document.getElementById('chatStream');
       if (stream.querySelector('.cop-empty-heading')) stream.innerHTML = '';
-      stream.insertAdjacentHTML('beforeend', renderOneMsg({ id: editMessageId || ('tmpu-' + Date.now()), role: 'user', content: text }));
+      stream.insertAdjacentHTML('beforeend', renderOneMsg({ id: editMessageId || ('tmpu-' + Date.now()), role: 'user', content: text, attachments: atts }));
       const liveRow = createLiveRow();
 
       try {
         const resp = await fetch('api/chat/stream', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ session_id: ACTIVE_CHAT, message: text, model: CURRENT_MODEL || 'firm/auto', context_hint: CONTEXT_HINT, edit_message_id: editMessageId || '', web_search: WEB_SEARCH_MODE }),
+          body: JSON.stringify({ session_id: ACTIVE_CHAT, message: text, model: CURRENT_MODEL || 'firm/auto', context_hint: CONTEXT_HINT, edit_message_id: editMessageId || '', web_search: WEB_SEARCH_MODE, attachments: atts }),
         });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         if (onAccepted) onAccepted();
@@ -2106,32 +2971,32 @@
           const cardCfgId = 'mcpCfg_' + idx;
           return `
             <div class="cop-mkt-card">
-              <div style="display:flex;align-items:flex-start;gap:10px">
+              <div style="display:flex;align-items:flex-start;gap:11px;min-width:0">
                 ${logoHtml(m.logo_url, m.title || m.name, false)}
                 <div style="flex:1;min-width:0">
-                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;margin-bottom:3px">
-                    <strong style="font-size:13px;word-break:break-word">${esc(m.title)}</strong>
+                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:4px">
+                    <strong style="font-size:13.5px;color:#0f172a;line-height:1.25;word-break:break-word">${esc(m.title)}</strong>
                     <span style="display:inline-flex;gap:4px;align-items:center;flex-shrink:0">
                       ${m.is_free ? '<span class="cop-badge-ready">FREE</span>' : ''}
                       <span class="cop-badge-tr">${esc(m.pkg_type || m.transport)}</span>
                     </span>
                   </div>
-                  <div style="font-size:11.5px;color:#475569;line-height:1.38;margin-bottom:5px">${esc(m.description || m.name)}</div>
+                  <div class="cop-mkt-desc" title="${esc(m.description || m.name)}">${esc(m.description || m.name)}</div>
                   <div class="cop-mkt-meta">
-                    <span style="max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.name)}</span>
-                    ${m.version ? `<span>v${esc(m.version)}</span>` : ''}
-                    ${m.source_url ? `<a href="${esc(m.source_url)}" target="_blank" rel="noopener" style="color:#2563eb;text-decoration:none;display:inline-flex;align-items:center;gap:2px"><span>source</span><span class="gi" style="font-size:12px">open_in_new</span></a>` : ''}
+                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0" title="${esc(m.name)}">${esc(m.name)}</span>
+                    ${m.version ? `<span style="flex-shrink:0;opacity:.75">v${esc(m.version)}</span>` : ''}
+                    ${m.source_url ? `<a href="${esc(m.source_url)}" target="_blank" rel="noopener" title="Open source" style="color:#2563eb;text-decoration:none;display:inline-flex;align-items:center;flex-shrink:0;margin-left:auto"><span class="gi" style="font-size:13px">open_in_new</span></a>` : ''}
                   </div>
                 </div>
               </div>
               <div>
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-                  <code style="font-size:10.5px;color:#475569;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(cmdLabel)}">${esc(cmdLabel)}</code>
+                <div class="cop-mkt-foot">
+                  <code class="cop-mkt-cmd" title="${esc(cmdLabel)}">${esc(cmdLabel)}</code>
                   ${m.installed
-                    ? `<span class="cop-badge-ready" style="flex-shrink:0">${m.tools_count || 0} tools &middot; Installed</span>`
+                    ? `<span class="cop-badge-ready" style="flex-shrink:0">Installed &middot; ${m.tools_count || 0}</span>`
                     : (hasReq
-                        ? `<button class="cop-btn-primary" style="padding:5px 10px;font-size:11.5px;flex-shrink:0" onclick="document.getElementById('${cardCfgId}').classList.toggle('open')"><span class="gi gi-sm">tune</span><span>Configure &amp; Install</span></button>`
-                        : `<button class="cop-btn-primary" style="padding:5px 10px;font-size:11.5px;flex-shrink:0" onclick="installMcpFromMarket(${esc(JSON.stringify(m.name))}, null, this)"><span class="gi gi-sm">add_circle</span><span>Install</span></button>`)}
+                        ? `<button class="cop-btn-primary" style="padding:5px 11px;font-size:12px;flex-shrink:0;white-space:nowrap" onclick="document.getElementById('${cardCfgId}').classList.toggle('open')"><span class="gi gi-sm">tune</span><span>Configure</span></button>`
+                        : `<button class="cop-btn-primary" style="padding:5px 11px;font-size:12px;flex-shrink:0;white-space:nowrap" onclick="installMcpFromMarket(${esc(JSON.stringify(m.name))}, null, this)"><span class="gi gi-sm">add_circle</span><span>Install</span></button>`)}
                 </div>
                 ${hasReq && !m.installed ? `
                   <div id="${cardCfgId}" class="cop-mcp-cfg">
@@ -2382,60 +3247,65 @@
 
         <div id="plgPane-mcp" style="display:${PLG_ACTIVE_TAB === 'mcp' ? 'block' : 'none'}">
           ${installedMcps.length ? `
-            <h3 style="margin:0 0 8px;display:flex;align-items:center;gap:6px"><span class="gi gi-sm" style="color:#16a34a">dns</span><span>Connected MCP Servers (${installedMcps.length})</span></h3>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
+              <h3 style="margin:0;font-size:15px;display:flex;align-items:center;gap:7px"><span class="gi gi-sm" style="color:#16a34a">dns</span><span>Connected MCP Servers</span><span class="cop-badge-ready">${installedMcps.length}</span></h3>
+            </div>
             <div class="cop-grid">
               ${installedMcps.map(s => `
-                <div class="cop-card">
-                  <div style="display:flex;gap:10px;align-items:flex-start">
+                <div class="cop-conn-card">
+                  <div style="display:flex;gap:12px;align-items:flex-start;min-width:0">
                     ${logoHtml(s.logo_url, s.title || s.name, false)}
                     <div style="flex:1;min-width:0">
-                      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px">
-                        <strong style="font-size:13.5px">${esc(s.title)}</strong>
-                        <input type="checkbox" title="Enable/disable in MyAI chats" ${s.enabled ? 'checked' : ''} onchange="toggleMcpServer(${esc(JSON.stringify(s.id))}, this.checked)" />
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:5px">
+                        <strong style="font-size:14.5px;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.title)}</strong>
+                        <label class="cop-switch" title="Enable/disable in MyAI chats">
+                          <input type="checkbox" ${s.enabled ? 'checked' : ''} onchange="toggleMcpServer(${esc(JSON.stringify(s.id))}, this.checked)" />
+                          <span></span>
+                        </label>
                       </div>
-                      <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-bottom:5px">
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
                         <span class="cop-badge-tr">${esc(s.transport)}</span>
                         ${s.status === 'ready'
                           ? `<span class="cop-badge-ready">Ready &middot; ${(s.tools || []).length} tools</span>`
                           : `<span class="cop-badge-err" title="${esc(s.error || '')}">${esc(s.status || 'pending')}</span>`}
                       </div>
-                      ${s.error ? `<div style="font-size:11px;color:#b91c1c;margin-bottom:4px;word-break:break-word">${esc(s.error)}</div>` : ''}
-                      ${(s.tools || []).length ? `<div class="cop-mcp-tools-wrap">${s.tools.slice(0, 8).map(t => `<span class="cop-mcp-tool-chip" title="${esc(t.description || '')}">${esc(t.name)}</span>`).join('')}${s.tools.length > 8 ? `<span class="cop-mcp-tool-chip">+${s.tools.length - 8}</span>` : ''}</div>` : ''}
+                      ${s.error ? `<div style="font-size:11px;color:#b91c1c;margin-top:6px;word-break:break-word">${esc(s.error)}</div>` : ''}
+                      ${(s.tools || []).length ? `<div class="cop-mcp-tools-wrap">${s.tools.slice(0, 6).map(t => `<span class="cop-mcp-tool-chip" title="${esc(t.description || '')}">${esc(t.name)}</span>`).join('')}${s.tools.length > 6 ? `<span class="cop-mcp-tool-chip">+${s.tools.length - 6}</span>` : ''}</div>` : ''}
                     </div>
                   </div>
-                  <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:10px;border-top:1px solid #f1f5f9;padding-top:8px">
-                    <button class="cop-pill-btn" onclick="promptMcpSecrets(${esc(JSON.stringify(s.id))}, ${esc(JSON.stringify(s.transport))})"><span class="gi gi-sm">key</span><span>Env / Key</span></button>
-                    <button class="cop-pill-btn" onclick="syncMcpServer(${esc(JSON.stringify(s.id))}, this)"><span class="gi gi-sm">sync</span><span>Re-sync</span></button>
-                    <button class="cop-pill-btn" style="color:#b91c1c;border-color:#fecaca" onclick="uninstallMcpServer(${esc(JSON.stringify(s.id))}, ${esc(JSON.stringify(s.title))})"><span class="gi gi-sm">delete</span><span>Remove</span></button>
+                  <div class="cop-conn-actions">
+                    <button class="cop-conn-btn" onclick="promptMcpSecrets(${esc(JSON.stringify(s.id))}, ${esc(JSON.stringify(s.transport))})"><span class="gi gi-sm">key</span><span>Env / Key</span></button>
+                    <button class="cop-conn-btn" onclick="syncMcpServer(${esc(JSON.stringify(s.id))}, this)"><span class="gi gi-sm">sync</span><span>Re-sync</span></button>
+                    <button class="cop-conn-btn danger" onclick="uninstallMcpServer(${esc(JSON.stringify(s.id))}, ${esc(JSON.stringify(s.title))})"><span class="gi gi-sm">delete</span><span>Remove</span></button>
                   </div>
                 </div>`).join('')}
             </div>` : ''}
 
           <div class="cop-mkt-box">
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
-              <div>
-                <h2 style="margin:0;display:flex;align-items:center;gap:8px"><span class="gi" style="color:#7e22ce">hub</span><span>MCP Marketplace (Free &amp; Official)</span></h2>
-                <div style="font-size:12.5px;color:#64748b">Live catalog from <code>mcp.so/collections/free-mcp-servers</code> &amp; <code>registry.modelcontextprotocol.io</code> &mdash; 1-click install &amp; live tool discovery.</div>
+            <div class="cop-mkt-hdr">
+              <div style="min-width:0">
+                <h2 style="margin:0 0 3px;font-size:18px;display:flex;align-items:center;gap:8px"><span class="gi" style="color:#7e22ce">hub</span><span>MCP Marketplace</span></h2>
+                <div style="font-size:12.5px;color:#64748b">Free &amp; official servers with 1-click install and automatic tool discovery.</div>
               </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap">
-                <a class="cop-pill-btn" href="https://mcp.so/collections/free-mcp-servers" target="_blank" rel="noopener" style="text-decoration:none"><span class="gi gi-sm">open_in_new</span><span>mcp.so Free</span></a>
-                <a class="cop-pill-btn" href="https://mcpmarket.com/" target="_blank" rel="noopener" style="text-decoration:none"><span class="gi gi-sm">open_in_new</span><span>mcpmarket.com</span></a>
-                <a class="cop-pill-btn" href="https://registry.modelcontextprotocol.io/" target="_blank" rel="noopener" style="text-decoration:none"><span class="gi gi-sm">open_in_new</span><span>Official Registry</span></a>
+              <div class="cop-mkt-ext-links">
+                <a href="https://mcp.so/collections/free-mcp-servers" target="_blank" rel="noopener"><span>mcp.so</span><span class="gi" style="font-size:13px">open_in_new</span></a>
+                <a href="https://mcpmarket.com/" target="_blank" rel="noopener"><span>mcpmarket</span><span class="gi" style="font-size:13px">open_in_new</span></a>
+                <a href="https://registry.modelcontextprotocol.io/" target="_blank" rel="noopener"><span>Official Registry</span><span class="gi" style="font-size:13px">open_in_new</span></a>
               </div>
             </div>
             <div class="cop-mkt-search-wrap">
-              <span class="gi" style="position:absolute;left:11px;top:12px;color:#64748b">search</span>
-              <input id="mcpSearchInput" class="cop-mkt-input" value="${esc(MCP_QUERY)}" placeholder="Search official MCP servers (e.g. memory, github, postgres, playwright, stripe, notion)…" oninput="onMcpType(this.value)" onblur="setTimeout(()=>document.getElementById('mcpSuggestBox')?.classList.remove('open'),160)" />
+              <span class="gi" style="position:absolute;left:11px;top:11px;color:#64748b">search</span>
+              <input id="mcpSearchInput" class="cop-mkt-input" value="${esc(MCP_QUERY)}" placeholder="Search MCP servers (memory, github, postgres, playwright, stripe, notion)…" oninput="onMcpType(this.value)" onblur="setTimeout(()=>document.getElementById('mcpSuggestBox')?.classList.remove('open'),160)" />
               <div id="mcpSuggestBox" class="cop-mkt-suggest"></div>
             </div>
-            <div class="cop-mkt-tags" style="justify-content:space-between;align-items:center">
-              <div style="display:flex;gap:6px;flex-wrap:wrap">
-                ${mcpTopics.map(([q, lbl]) => `<button type="button" class="cop-pill-btn" onclick="pickMcpTopic(${esc(JSON.stringify(q))})">${esc(lbl)}</button>`).join('')}
+            <div class="cop-mkt-toolbar">
+              <div class="cop-mkt-tags">
+                ${mcpTopics.map(([q, lbl]) => `<button type="button" class="cop-topic-chip" onclick="pickMcpTopic(${esc(JSON.stringify(q))})">${esc(lbl)}</button>`).join('')}
               </div>
-              <div style="display:flex;gap:4px;flex-wrap:wrap">
-                <button type="button" id="mcpSrcBtn-all" class="cop-comp-toggle ${MCP_SOURCE === 'all' ? 'active' : ''}" onclick="setMcpSource('all')">All Sources</button>
-                <button type="button" id="mcpSrcBtn-free" class="cop-comp-toggle ${MCP_SOURCE === 'free' ? 'active' : ''}" onclick="setMcpSource('free')">Free (mcp.so)</button>
-                <button type="button" id="mcpSrcBtn-official" class="cop-comp-toggle ${MCP_SOURCE === 'official' ? 'active' : ''}" onclick="setMcpSource('official')">Official Registry</button>
+              <div class="cop-seg">
+                <button type="button" id="mcpSrcBtn-all" class="${MCP_SOURCE === 'all' ? 'active' : ''}" onclick="setMcpSource('all')">All</button>
+                <button type="button" id="mcpSrcBtn-free" class="${MCP_SOURCE === 'free' ? 'active' : ''}" onclick="setMcpSource('free')">Free</button>
+                <button type="button" id="mcpSrcBtn-official" class="${MCP_SOURCE === 'official' ? 'active' : ''}" onclick="setMcpSource('official')">Official</button>
               </div>
             </div>
             <div class="cop-grid" id="mcpResultsGrid" style="margin-bottom:0"></div>
@@ -2463,32 +3333,35 @@
 
         <div id="plgPane-skills" style="display:${PLG_ACTIVE_TAB === 'skills' ? 'block' : 'none'}">
           <div class="cop-mkt-box">
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
-              <div>
-                <h2 style="margin:0;display:flex;align-items:center;gap:8px"><span class="gi" style="color:#2563eb">storefront</span><span>skills.sh Marketplace (Agent Skills)</span></h2>
-                <div style="font-size:12.5px;color:#64748b">Live search across the open agent skills registry &mdash; installs straight into your <code>ff</code> workspace.</div>
+            <div class="cop-mkt-hdr">
+              <div style="min-width:0">
+                <h2 style="margin:0 0 3px;font-size:18px;display:flex;align-items:center;gap:8px"><span class="gi" style="color:#2563eb">storefront</span><span>skills.sh Marketplace</span></h2>
+                <div style="font-size:12.5px;color:#64748b">Open agent skills registry &mdash; installs straight into your <code>ff</code> workspace.</div>
               </div>
-              <a class="cop-pill-btn" href="https://skills.sh/" target="_blank" rel="noopener" style="text-decoration:none"><span class="gi gi-sm">open_in_new</span><span>skills.sh</span></a>
+              <div class="cop-mkt-ext-links">
+                <a href="https://skills.sh/" target="_blank" rel="noopener"><span>skills.sh</span><span class="gi" style="font-size:13px">open_in_new</span></a>
+              </div>
             </div>
             <div class="cop-mkt-search-wrap">
-              <span class="gi" style="position:absolute;left:11px;top:12px;color:#64748b">search</span>
-              <input id="mktSearchInput" class="cop-mkt-input" value="${esc(MKT_QUERY)}" placeholder="Search skills &amp; MCPs (e.g. mcp, postgres, react, playwright, docker)…" oninput="onMarketType(this.value)" onblur="setTimeout(()=>document.getElementById('mktSuggestBox')?.classList.remove('open'),160)" />
+              <span class="gi" style="position:absolute;left:11px;top:11px;color:#64748b">search</span>
+              <input id="mktSearchInput" class="cop-mkt-input" value="${esc(MKT_QUERY)}" placeholder="Search skills (mcp, postgres, react, playwright, docker)…" oninput="onMarketType(this.value)" onblur="setTimeout(()=>document.getElementById('mktSuggestBox')?.classList.remove('open'),160)" />
               <div id="mktSuggestBox" class="cop-mkt-suggest"></div>
             </div>
-            <div class="cop-mkt-tags">
-              ${skillTopics.map(([q, lbl]) => `<button type="button" class="cop-pill-btn" onclick="pickMarketTopic(${esc(JSON.stringify(q))})">${esc(lbl)}</button>`).join('')}
+            <div class="cop-mkt-toolbar">
+              <div class="cop-mkt-tags">
+                ${skillTopics.map(([q, lbl]) => `<button type="button" class="cop-topic-chip" onclick="pickMarketTopic(${esc(JSON.stringify(q))})">${esc(lbl)}</button>`).join('')}
+              </div>
             </div>
             <div class="cop-grid" id="mktResultsGrid" style="margin-bottom:0"></div>
           </div>
         </div>
 
         <div id="plgPane-connectors" style="display:${PLG_ACTIVE_TAB === 'connectors' ? 'block' : 'none'}">
-          <h3 style="margin:0 0 8px">Firm Connectors &amp; Authorized Plugins</h3>
-          <p style="margin:0 0 12px;font-size:12.5px;color:#64748b">Tools unlocked dynamically by Authelia &amp; LLDAP groups (${esc((ME?.groups || []).join(', '))}).</p>
-          <div class="cop-grid">${(d.plugins || []).map(p => `<div class="cop-card" style="display:flex;gap:11px;align-items:flex-start">${logoHtml(p.logo_url, p.name, false)}<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:6px"><strong>${esc(p.name)}</strong>${p.authorized ? `<input type="checkbox" data-plugin-id="${esc(p.id)}" ${p.enabled ? 'checked' : ''} onchange="savePluginToggles()" />` : '<span style="font-size:11px;color:#dc2626;display:inline-flex;align-items:center;gap:3px"><span class="gi gi-sm">lock</span>Locked</span>'}</div><div style="font-size:12px;color:#64748b;line-height:1.4">${esc(p.description)}</div></div></div>`).join('')}</div>
+          <h3 style="margin:0 0 12px">Firm Connectors &amp; Authorized Plugins</h3>
+          <div class="cop-grid">${(d.plugins || []).map(p => `<div class="cop-card" style="display:flex;gap:12px;align-items:flex-start">${logoHtml(p.logo_url, p.name, false)}<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:8px"><strong style="font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.name)}</strong>${p.authorized ? `<label class="cop-switch"><input type="checkbox" data-plugin-id="${esc(p.id)}" ${p.enabled ? 'checked' : ''} onchange="savePluginToggles()" /><span></span></label>` : '<span style="font-size:11px;color:#dc2626;display:inline-flex;align-items:center;gap:3px;flex-shrink:0"><span class="gi gi-sm">lock</span>Locked</span>'}</div><div style="font-size:12px;color:#64748b;line-height:1.42">${esc(p.description)}</div></div></div>`).join('')}</div>
 
           <h3 style="margin:12px 0 8px">Installed &amp; Active Agent Skills (<code>SKILL.md</code>)</h3>
-          <div class="cop-grid">${(d.skills || []).map(s => `<div class="cop-card" style="display:flex;gap:11px;align-items:flex-start">${logoHtml(s.logo_url, s.name, false)}<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:6px"><strong>${esc(s.name)} <span style="font-size:10.5px;color:#64748b;font-weight:500">(${esc(s.source)})</span></strong><input type="checkbox" data-skill-id="${esc(s.id)}" ${s.enabled ? 'checked' : ''} onchange="savePluginToggles()" /></div><div style="font-size:11.5px;color:#64748b;line-height:1.4">${esc(s.description)}</div></div></div>`).join('')}</div>
+          <div class="cop-grid">${(d.skills || []).map(s => `<div class="cop-card" style="display:flex;gap:12px;align-items:flex-start">${logoHtml(s.logo_url, s.name, false)}<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:8px"><strong style="font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.name)} <span style="font-size:10.5px;color:#64748b;font-weight:500">(${esc(s.source)})</span></strong><label class="cop-switch"><input type="checkbox" data-skill-id="${esc(s.id)}" ${s.enabled ? 'checked' : ''} onchange="savePluginToggles()" /><span></span></label></div><div style="font-size:11.5px;color:#64748b;line-height:1.42">${esc(s.description)}</div></div></div>`).join('')}</div>
 
           <h3 style="margin:12px 0 8px">Custom Webhook Tools &amp; Instructions</h3>
           <div class="cop-card" style="margin-bottom:14px"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px">Personal System Instructions</label><textarea id="custInstInput" rows="3" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;font-size:12.5px">${esc(d.custom_instructions || '')}</textarea><div style="margin-top:8px"><button class="cop-btn-primary" onclick="savePluginToggles()"><span class="gi gi-sm">save</span><span>Save Preferences</span></button></div></div>
@@ -2529,11 +3402,337 @@
     let LAST_TERM_LOG = '';
 
     function switchWsTab(tab) {
-      ['term', 'files'].forEach(t => {
+      ['term', 'browser', 'files'].forEach(t => {
         document.getElementById('wsTabBtn-' + t)?.classList.toggle('active', t === tab);
         document.getElementById('wsPane-' + t)?.classList.toggle('active', t === tab);
       });
       if (tab === 'files') loadWsFiles(WS_CUR_PATH);
+      if (tab === 'browser') { ensureBrowserResizeObserver(); refreshBrowserStatus(true).then(() => syncBrowserViewport(false)); startBrowserPolling(); }
+      else stopBrowserPolling();
+      if (tab === 'term') startPtySession(false);
+      else stopPtyPoll();
+    }
+
+    let BR_STATE = { running: false, paused: false, viewport: { width: 960, height: 720 } };
+    const BR_ZOOM_LEVELS = [40, 50, 60, 70, 85, 100];
+    let BR_ZOOM_PCT = (() => {
+      try {
+        const saved = parseInt(localStorage.getItem('myai_br_zoom') || '60', 10);
+        return BR_ZOOM_LEVELS.includes(saved) ? saved : 60;
+      } catch { return 60; }
+    })();
+
+    function updateBrZoomLabel() {
+      const el = document.getElementById('brZoomTxt');
+      if (el) el.textContent = BR_ZOOM_PCT + '%';
+    }
+    function setBrowserZoom(pct) {
+      BR_ZOOM_PCT = Math.max(40, Math.min(100, parseInt(pct, 10) || 60));
+      try { localStorage.setItem('myai_br_zoom', String(BR_ZOOM_PCT)); } catch {}
+      updateBrZoomLabel();
+      syncBrowserViewport(true);
+    }
+    function stepBrowserZoom(delta) {
+      let idx = BR_ZOOM_LEVELS.indexOf(BR_ZOOM_PCT);
+      if (idx < 0) idx = 2; // 60%
+      const nextIdx = Math.max(0, Math.min(BR_ZOOM_LEVELS.length - 1, idx + delta));
+      setBrowserZoom(BR_ZOOM_LEVELS[nextIdx]);
+    }
+    let BR_POLL = null;
+    let BR_POLL_INFLIGHT = false;
+    let BR_AGENT_TIMER = null;
+    let BR_WHEEL_TIMER = null;
+    let BR_RESIZE_TIMER = null;
+    let BR_RESIZE_OBS = null;
+    let BR_KEY_BUF = '';
+    let BR_KEY_TIMER = null;
+
+    function ensureBrowserResizeObserver() {
+      if (BR_RESIZE_OBS || typeof ResizeObserver === 'undefined') return;
+      const stage = document.getElementById('brStage');
+      if (!stage) return;
+      BR_RESIZE_OBS = new ResizeObserver(() => {
+        if (!BR_STATE.running) return;
+        const tabActive = document.getElementById('wsPane-browser')?.classList.contains('active');
+        if (!tabActive) return;
+        clearTimeout(BR_RESIZE_TIMER);
+        BR_RESIZE_TIMER = setTimeout(() => syncBrowserViewport(false), 320);
+      });
+      BR_RESIZE_OBS.observe(stage);
+    }
+
+    function syncBrowserViewport(force) {
+      updateBrZoomLabel();
+      if (!BR_STATE.running) return;
+      const stage = document.getElementById('brStage');
+      if (!stage) return;
+      const rawW = Math.round(stage.clientWidth || 0);
+      const rawH = Math.round(stage.clientHeight || 0);
+      if (rawW < 240 || rawH < 240) return;
+      const scale = Math.max(0.4, Math.min(1.0, BR_ZOOM_PCT / 100));
+      // Expand virtual desktop viewport proportionally so pages render wider with zero black letterbox bars
+      const w = Math.max(380, Math.min(1800, Math.round(rawW / scale)));
+      const h = Math.max(380, Math.min(2000, Math.round(rawH / scale)));
+      const cw = BR_STATE.viewport?.width || 0;
+      const ch = BR_STATE.viewport?.height || 0;
+      if (!force && Math.abs(w - cw) < 28 && Math.abs(h - ch) < 28) return;
+      wsBrowserAction({ op: 'resize', width: w, height: h });
+    }
+
+    function startBrowserPolling() {
+      stopBrowserPolling();
+      BR_POLL = setInterval(() => {
+        const drawerOpen = document.getElementById('wsDrawer')?.classList.contains('open');
+        const tabActive = document.getElementById('wsPane-browser')?.classList.contains('active');
+        if (!drawerOpen || !tabActive) { stopBrowserPolling(); return; }
+        refreshBrowserStatus(false);
+      }, 700);
+    }
+    function stopBrowserPolling() {
+      if (BR_POLL) { clearInterval(BR_POLL); BR_POLL = null; }
+    }
+
+    function applyBrowserState(st) {
+      if (!st) return;
+      BR_STATE = st;
+      const shell = document.getElementById('wsBrowserShell');
+      const stage = document.getElementById('brStage');
+      const pauseBtn = document.getElementById('brPauseBtn');
+      const headedTxt = document.getElementById('brHeadedTxt');
+      const urlInp = document.getElementById('brUrlInput');
+      const empty = document.getElementById('brEmpty');
+      const img = document.getElementById('brFrameImg');
+      const tabsBar = document.getElementById('brTabsBar');
+      const ptr = document.getElementById('brAgentPtr');
+
+      if (shell) {
+        shell.classList.toggle('is-paused', Boolean(st.paused));
+        shell.classList.toggle('is-agent-driving', Boolean(st.agent_driving) && !st.paused);
+      }
+      if (pauseBtn) {
+        pauseBtn.classList.toggle('pause-on', Boolean(st.paused));
+        pauseBtn.innerHTML = st.paused
+          ? '<span class="gi gi-sm">play_arrow</span><span>Resume agent</span>'
+          : '<span class="gi gi-sm">pan_tool</span><span>Take control</span>';
+      }
+      if (headedTxt) headedTxt.textContent = st.headed ? 'On Desktop' : 'Embedded';
+      if (urlInp && document.activeElement !== urlInp && st.url) urlInp.value = st.url;
+
+      const showFrame = Boolean(st.running && st.has_screenshot);
+      if (stage) stage.classList.toggle('has-frame', showFrame);
+      if (showFrame) {
+        if (empty) empty.style.display = 'none';
+        if (img) {
+          img.style.display = 'block';
+          const ts = st.shot_ts || Date.now();
+          if (img.dataset.ts !== String(ts)) {
+            img.dataset.ts = String(ts);
+            img.src = 'api/workspace/browser/frame?t=' + ts;
+          }
+        }
+      } else if (!st.running) {
+        if (empty) empty.style.display = 'flex';
+        if (img) img.style.display = 'none';
+      }
+
+      if (ptr && st.cursor && st.viewport) {
+        const xp = Math.max(4, Math.min(92, (st.cursor.x / (st.viewport.width || 960)) * 100));
+        const yp = Math.max(4, Math.min(92, (st.cursor.y / (st.viewport.height || 720)) * 100));
+        ptr.style.left = xp + '%';
+        ptr.style.top = yp + '%';
+      }
+
+      if (tabsBar) {
+        const tabs = st.tabs || [];
+        // Hide the tab strip when there's only 1 tab to maximize vertical space (+ button lives in URL bar)
+        if (tabs.length > 1) {
+          tabsBar.style.display = 'flex';
+          tabsBar.innerHTML = tabs.map(t => `<button type="button" class="cop-br-tab ${t.active ? 'active' : ''}" onclick="wsBrowserAction({op:'tabs',action:'switch',index:${t.index}})" title="${esc(t.url || '')}"><span>${esc(t.title || t.url || 'New Tab')}</span><span class="cop-br-tab-x" title="Close tab" onclick="event.stopPropagation();wsBrowserAction({op:'tabs',action:'close',index:${t.index}})">×</span></button>`).join('');
+        } else {
+          tabsBar.style.display = 'none';
+        }
+      }
+
+      const cookieChip = document.getElementById('brCookieLine');
+      const syncBtn = document.getElementById('brSyncBtn');
+      const cookies = st.last_sync?.cookies_synced;
+      if (cookieChip) {
+        cookieChip.textContent = (cookies !== undefined && cookies !== null && cookies !== '') ? `${cookies} cookies` : '';
+      }
+      if (syncBtn && cookies !== undefined && cookies !== null && cookies !== '') {
+        syncBtn.title = `Sync live cookies from Firefox into Chromium (${cookies} cookies synced)`;
+      }
+      const toast = document.getElementById('brToast');
+      if (toast) {
+        const msg = st.busy_op ? `Working (${st.busy_op})…` : (st.last_sync?.headed_fallback_note || '');
+        if (msg) {
+          toast.textContent = msg;
+          toast.classList.remove('is-err');
+          toast.classList.add('show');
+        } else if (!toast.classList.contains('is-err')) {
+          toast.classList.remove('show');
+        }
+      }
+    }
+
+    let BR_TOAST_TIMER = null;
+    function showBrToast(msg, isErr) {
+      const toast = document.getElementById('brToast');
+      if (!toast) return;
+      clearTimeout(BR_TOAST_TIMER);
+      if (!msg) { toast.classList.remove('show', 'is-err'); return; }
+      toast.textContent = msg;
+      toast.classList.toggle('is-err', Boolean(isErr));
+      toast.classList.add('show');
+      if (!isErr) BR_TOAST_TIMER = setTimeout(() => toast.classList.remove('show'), 3500);
+    }
+
+    async function refreshBrowserStatus(forceFrame) {
+      if (BR_POLL_INFLIGHT && !forceFrame) return;
+      BR_POLL_INFLIGHT = true;
+      try {
+        const d = await api('api/workspace/browser/status');
+        applyBrowserState(d);
+        if (forceFrame && d.running && d.has_screenshot) {
+          const img = document.getElementById('brFrameImg');
+          if (img) { img.dataset.ts = ''; img.src = 'api/workspace/browser/frame?t=' + Date.now(); }
+        }
+      } catch {}
+      finally { BR_POLL_INFLIGHT = false; }
+    }
+
+    async function wsBrowserAction(payload) {
+      if (payload?.op === 'sync_profile') showBrToast('Syncing Firefox profile…', false);
+      try {
+        const d = await api('api/workspace/browser/action', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload),
+        });
+        showBrToast('', false);
+        applyBrowserState(d);
+        if (d.running && d.has_screenshot) {
+          const img = document.getElementById('brFrameImg');
+          if (img) { const ts = d.shot_ts || Date.now(); img.dataset.ts = String(ts); img.src = 'api/workspace/browser/frame?t=' + ts; }
+        }
+        if ((payload?.op === 'sync_profile' || payload?.op === 'start') && d.running) {
+          setTimeout(() => syncBrowserViewport(true), 120);
+        }
+      } catch (e) {
+        showBrToast('Browser error: ' + e.message, true);
+      }
+    }
+
+    async function toggleBrowserPause() {
+      const next = !BR_STATE.paused;
+      await wsBrowserAction({ op: next ? 'pause' : 'resume' });
+      if (next && BR_STATE.running) {
+        await wsBrowserAction({ op: 'swarm_toggle', mode: 'stop' });
+      }
+      refreshBrowserStatus(false);
+    }
+
+    function onBrStageClick(ev) {
+      if (!BR_STATE.running) return;
+      const stage = document.getElementById('brStage');
+      if (stage) stage.focus({ preventScroll: true });
+      const img = document.getElementById('brFrameImg');
+      if (!img || img.style.display === 'none') return;
+      const rect = img.getBoundingClientRect();
+      const vw = BR_STATE.viewport?.width || 960;
+      const vh = BR_STATE.viewport?.height || 720;
+      const scale = Math.min(rect.width / vw, rect.height / vh);
+      const drawW = vw * scale, drawH = vh * scale;
+      const offX = rect.left + (rect.width - drawW) / 2;
+      const offY = rect.top + (rect.height - drawH) / 2;
+      const rx = (ev.clientX - offX) / drawW;
+      const ry = (ev.clientY - offY) / drawH;
+      if (rx < 0 || rx > 1 || ry < 0 || ry > 1) return;
+      const x = Math.round(rx * vw);
+      const y = Math.round(ry * vh);
+      wsBrowserAction({ op: 'click_xy', x, y });
+    }
+
+    function onBrStageWheel(ev) {
+      if (!BR_STATE.running) return;
+      ev.preventDefault();
+      clearTimeout(BR_WHEEL_TIMER);
+      const dir = ev.deltaY >= 0 ? 'down' : 'up';
+      BR_WHEEL_TIMER = setTimeout(() => wsBrowserAction({ op: 'scroll', direction: dir, pixels: Math.min(900, Math.max(180, Math.abs(Math.round(ev.deltaY * 1.6)))) }), 110);
+    }
+
+    function flushBrKeyBuffer() {
+      clearTimeout(BR_KEY_TIMER);
+      BR_KEY_TIMER = null;
+      if (!BR_KEY_BUF) return;
+      const txt = BR_KEY_BUF;
+      BR_KEY_BUF = '';
+      wsBrowserAction({ op: 'insert_text', text: txt });
+    }
+
+    function onBrStageKeydown(ev) {
+      if (!BR_STATE.running) return;
+      const k = ev.key;
+      // Allow Ctrl/Cmd+V to fire the native paste event
+      if ((ev.ctrlKey || ev.metaKey) && k.toLowerCase() === 'v') return;
+      if (ev.ctrlKey || ev.metaKey) {
+        const low = k.toLowerCase();
+        if (['a', 'c', 'x', 'z', 'y'].includes(low)) {
+          ev.preventDefault();
+          flushBrKeyBuffer();
+          wsBrowserAction({ op: 'press', key: (ev.shiftKey ? 'Control+Shift+' : 'Control+') + low });
+        }
+        return;
+      }
+      const navKeys = {
+        Enter: 'Enter', Tab: 'Tab', Escape: 'Escape', Backspace: 'Backspace', Delete: 'Delete',
+        ArrowUp: 'ArrowUp', ArrowDown: 'ArrowDown', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight',
+        Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', ' ': 'Space',
+      };
+      if (navKeys[k]) {
+        ev.preventDefault();
+        flushBrKeyBuffer();
+        wsBrowserAction({ op: 'press', key: navKeys[k] });
+        return;
+      }
+      if (k.length === 1 && !ev.altKey) {
+        ev.preventDefault();
+        BR_KEY_BUF += k;
+        clearTimeout(BR_KEY_TIMER);
+        BR_KEY_TIMER = setTimeout(flushBrKeyBuffer, 45);
+      }
+    }
+
+    function onBrStagePaste(ev) {
+      if (!BR_STATE.running) return;
+      const txt = (ev.clipboardData || window.clipboardData)?.getData('text') || '';
+      if (!txt) return;
+      ev.preventDefault();
+      flushBrKeyBuffer();
+      wsBrowserAction({ op: 'insert_text', text: txt });
+    }
+
+    function onAiBrowserStart(data) {
+      const sync = document.getElementById('syncAiTermChk')?.checked;
+      if (sync && !IS_EMBED && window.innerWidth >= 1000 && !document.getElementById('wsDrawer').classList.contains('open')) {
+        toggleWsDrawer(true);
+      }
+      if (sync) switchWsTab('browser');
+      const shell = document.getElementById('wsBrowserShell');
+      if (shell && !BR_STATE.paused) shell.classList.add('is-agent-driving');
+      clearTimeout(BR_AGENT_TIMER);
+    }
+
+    function onAiBrowserEnd(data) {
+      const bev = data.browser_event || {};
+      refreshBrowserStatus(true);
+      if (bev.url) {
+        const inp = document.getElementById('brUrlInput');
+        if (inp && document.activeElement !== inp) inp.value = bev.url;
+      }
+      clearTimeout(BR_AGENT_TIMER);
+      BR_AGENT_TIMER = setTimeout(() => {
+        document.getElementById('wsBrowserShell')?.classList.remove('is-agent-driving');
+      }, 2200);
     }
 
     function wsParentDir() {
@@ -2542,18 +3741,64 @@
       loadWsFiles(up.startsWith('/config') ? up : '/config');
     }
 
-    function appendTermEntry(id, cmd, isAi, cwd, statusHtml, outputText) {
+    let WS_PTR_TIMER = null;
+    const WS_TERM_FULL_OUT = new Map();
+
+    function moveAgentPtr(xPct, yPx) {
+      const ptr = document.getElementById('wsTermAgentPtr');
+      const shell = document.getElementById('wsTermShell');
+      if (!ptr || !shell) return;
+      const w = Math.max(160, shell.clientWidth || 320);
+      const h = Math.max(160, shell.clientHeight || 280);
+      const tx = Math.max(14, Math.min(w - 58, Math.round(w * xPct)));
+      const ty = Math.max(36, Math.min(h - 54, Math.round(yPx)));
+      ptr.style.left = tx + 'px';
+      ptr.style.top = ty + 'px';
+    }
+
+    function expandTermOutput(id, btn) {
+      const full = WS_TERM_FULL_OUT.get(id);
+      const pre = document.getElementById('tout-' + id);
+      if (!full || !pre) return;
+      pre.textContent = full;
+      btn.remove();
+    }
+
+    function appendTermEntry(id, cmd, isAi, cwd, statusHtml, outputText, isRunning) {
       const con = document.getElementById('wsTermConsole');
+      const shortCwd = String(cwd || WS_CWD).replace(/^\/config/, '~') || '~';
+      const uName = (ME && ME.user) ? String(ME.user) : 'ff';
+      const titleEl = document.getElementById('wsTermTitle');
+      if (titleEl) titleEl.textContent = `${uName}@ff:${shortCwd}`;
       let el = id ? document.getElementById('tentry-' + id) : null;
+      let outHtml = '';
+      if (outputText !== null && outputText !== undefined) {
+        const raw = String(outputText);
+        const lines = raw.split('\n');
+        const needFold = lines.length > 26 || raw.length > 1800;
+        if (needFold && id) {
+          WS_TERM_FULL_OUT.set(id, raw);
+          const preview = lines.slice(0, 22).join('\n').slice(0, 1400);
+          outHtml = `<pre class="cop-term-stdout" id="tout-${esc(id)}">${esc(preview)}</pre><button type="button" class="cop-term-more" onclick="expandTermOutput(${esc(JSON.stringify(id))}, this)">… show all ${lines.length} lines</button>`;
+        } else {
+          outHtml = `<pre class="cop-term-stdout">${esc(raw)}</pre>`;
+        }
+      }
+      const promptPrefix = isAi
+        ? `<span class="cop-term-p-agent">agent</span><span class="cop-term-p-dir">${esc(shortCwd)}</span><span class="cop-term-p-sym"> $ </span>`
+        : `<span class="cop-term-p-user">${esc(uName)}@ff</span><span class="cop-term-p-sym">:</span><span class="cop-term-p-dir">${esc(shortCwd)}</span><span class="cop-term-p-sym"> $ </span>`;
       const html = `
         <div class="cop-term-cmd">
-          <span class="cop-term-prompt ${isAi ? 'ai' : ''}">${isAi ? '<span class="cop-term-badge">MyAI</span> ' : ''}${esc(cwd || WS_CWD)} $ ${esc(cmd)}</span>
-          ${statusHtml}
+          <span class="cop-term-prompt">${promptPrefix}<span class="cop-term-cmd-txt">${esc(cmd)}</span>${isRunning ? '<span class="cop-term-cursor"></span>' : ''}</span>
+          ${statusHtml || ''}
         </div>
-        ${outputText !== null ? `<pre class="cop-term-stdout">${esc(outputText)}</pre>` : ''}`;
+        ${outHtml}`;
       if (el) {
         el.innerHTML = html;
       } else {
+        // Remove initial idle placeholder line on first real command
+        const firstIdle = con.querySelector('.cop-term-cursor.idle');
+        if (firstIdle && con.children.length === 1) con.innerHTML = '';
         el = document.createElement('div');
         el.className = 'cop-term-entry';
         if (id) el.id = 'tentry-' + id;
@@ -2562,44 +3807,73 @@
       }
       if (outputText) LAST_TERM_LOG = `$ ${cmd}\n${outputText}`.slice(-2500);
       con.scrollTop = con.scrollHeight;
+      return el;
     }
 
     function onAiTermStart(data) {
       const sync = document.getElementById('syncAiTermChk')?.checked;
       const pill = document.getElementById('wsAiLivePill');
       const btn = document.getElementById('wsPill');
+      const shell = document.getElementById('wsTermShell');
       if (pill) pill.style.display = 'inline-block';
       if (btn) btn.classList.add('cop-ai-driving');
+      if (shell) shell.classList.add('is-agent-driving');
       if (sync && !IS_EMBED && window.innerWidth >= 1000 && !document.getElementById('wsDrawer').classList.contains('open')) {
         toggleWsDrawer(true);
       }
       if (sync) switchWsTab('term');
       const cmd = (data.arguments && data.arguments.command) || '';
       const cwd = (data.arguments && data.arguments.cwd) || WS_CWD;
-      appendTermEntry(data.id, cmd, true, cwd, '<span class="cop-term-badge">running…</span>', null);
+      const entryEl = appendTermEntry(data.id, cmd, true, cwd, '<span class="cop-term-ec run">running</span>', null, true);
+      // Glide subtle agent pointer toward the active command line
+      clearTimeout(WS_PTR_TIMER);
+      requestAnimationFrame(() => {
+        const y = entryEl ? Math.min(220, Math.max(44, entryEl.offsetTop - (document.getElementById('wsTermConsole')?.scrollTop || 0) + 42)) : 60;
+        moveAgentPtr(0.28, y);
+        WS_PTR_TIMER = setTimeout(() => moveAgentPtr(0.54, y + 18), 520);
+      });
     }
 
     function onAiTermEnd(data) {
       const pill = document.getElementById('wsAiLivePill');
       const btn = document.getElementById('wsPill');
-      if (pill) pill.style.display = 'none';
-      if (btn) btn.classList.remove('cop-ai-driving');
+      const shell = document.getElementById('wsTermShell');
       const tev = data.terminal_event || {};
       const ec = tev.exit_code ?? (data.status === 'ok' ? 0 : 1);
       if (tev.cwd) setWsCwd(tev.cwd);
-      const badge = `<span class="cop-term-ec ${ec === 0 ? 'ok' : 'err'}">exit ${ec} · ${data.duration_ms ?? 0} ms</span>`;
-      appendTermEntry(data.id, tev.command || (data.arguments||{}).command || '', true, tev.cwd || WS_CWD, badge, tev.output || data.preview || '');
+      const badge = `<span class="cop-term-ec ${ec === 0 ? 'ok' : 'err'}">${ec === 0 ? '✓' : '✗ ' + ec} · ${data.duration_ms ?? 0}ms</span>`;
+      const entryEl = appendTermEntry(data.id, tev.command || (data.arguments||{}).command || '', true, tev.cwd || WS_CWD, badge, tev.output || data.preview || '', false);
+      clearTimeout(WS_PTR_TIMER);
+      requestAnimationFrame(() => {
+        const con = document.getElementById('wsTermConsole');
+        const y = entryEl ? Math.min((shell?.clientHeight || 280) - 62, Math.max(54, entryEl.offsetTop - (con?.scrollTop || 0) + 52)) : 120;
+        moveAgentPtr(0.42, y);
+      });
+      WS_PTR_TIMER = setTimeout(() => {
+        if (pill) pill.style.display = 'none';
+        if (btn) btn.classList.remove('cop-ai-driving');
+        if (shell) shell.classList.remove('is-agent-driving');
+      }, 950);
     }
 
     function setWsCwd(cwd) {
       WS_CWD = cwd || '/config';
+      const shortCwd = WS_CWD.replace(/^\/config/, '~') || '~';
       const lbl = document.getElementById('wsCwdLabel');
-      if (lbl) { lbl.textContent = WS_CWD.replace(/^\/config/, '~') + ' $'; lbl.title = WS_CWD; }
+      if (lbl) { lbl.innerHTML = `<span class="cop-term-p-dir">${esc(shortCwd)}</span><span class="cop-term-p-sym"> $</span>`; lbl.title = WS_CWD; }
+      const titleEl = document.getElementById('wsTermTitle');
+      if (titleEl) titleEl.textContent = `${(ME && ME.user) || 'ff'}@ff:${shortCwd}`;
     }
 
     function clearWsTerm() {
-      document.getElementById('wsTermConsole').innerHTML = '';
+      WS_TERM_FULL_OUT.clear();
+      PTY_RAW_LOG = '';
+      const con = document.getElementById('wsTermConsole');
+      if (con) {
+        con.innerHTML = '<pre class="cop-term-pty" id="wsTermPtyOut"></pre>';
+      }
       LAST_TERM_LOG = '';
+      if (PTY_RUNNING) sendPtyRaw('\x0c');
     }
 
     function sendTermToAi() {
@@ -2612,16 +3886,36 @@
     }
 
     function askAiAboutWsFile() {
-      const p = document.getElementById('wsEditPath').textContent;
-      const box = document.getElementById('promptBox');
-      box.value = `Read and review the file ${p} in my ff workspace.`;
-      autoGrow(box);
-      box.focus();
+      const p = document.getElementById('wsEditPath')?.textContent?.trim();
+      if (!p) return;
+      const meta = (WS_CURRENT_FILE && WS_CURRENT_FILE.path === p)
+        ? { path: p, name: p.split('/').pop(), size: WS_CURRENT_FILE.size || 0, kind: WS_CURRENT_FILE.kind || '', mime: WS_CURRENT_FILE.mime || '' }
+        : { path: p, name: p.split('/').pop(), size: 0 };
+      attachWsFileToPrompt(meta);
     }
 
     function handleTermKey(e) {
       const inp = e.target;
       if (e.key === 'Enter') { e.preventDefault(); runWsCmd(); return; }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && inp.selectionStart === inp.selectionEnd) {
+        e.preventDefault();
+        inp.value = '';
+        sendPtyRaw('\x03');
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && !inp.value) {
+        e.preventDefault();
+        sendPtyRaw('\x04');
+        return;
+      }
+      if (e.key === 'Tab' && !TERM_PWD_MODE) {
+        e.preventDefault();
+        const v = inp.value;
+        inp.value = '';
+        sendPtyRaw(v + '\t');
+        return;
+      }
+      if (TERM_PWD_MODE) return;
       if (e.key === 'ArrowUp' && WS_HIST.length) {
         e.preventDefault();
         WS_HIST_IDX = WS_HIST_IDX < 0 ? WS_HIST.length - 1 : Math.max(0, WS_HIST_IDX - 1);
@@ -2645,6 +3939,394 @@
       return ['description', '#64748b'];
     }
 
+    let WS_SEARCH_TIMER = null;
+    let WS_SEARCH_RESULTS = [];
+    let WS_SEARCH_IDX = -1;
+    let WS_SEARCH_SEQ = 0;
+
+    function highlightMatch(text, query) {
+      const s = String(text || '');
+      const q = String(query || '').trim();
+      if (!q) return esc(s);
+      const idx = s.toLowerCase().indexOf(q.toLowerCase());
+      if (idx === -1) return esc(s);
+      return esc(s.slice(0, idx)) + '<mark>' + esc(s.slice(idx, idx + q.length)) + '</mark>' + esc(s.slice(idx + q.length));
+    }
+
+    function closeWsSearchSuggest() {
+      const el = document.getElementById('wsSearchSuggest');
+      if (el) el.classList.remove('open');
+      WS_SEARCH_IDX = -1;
+    }
+
+    function clearWsSearch() {
+      const inp = document.getElementById('wsSearchInput');
+      const clr = document.getElementById('wsSearchClrBtn');
+      if (inp) { inp.value = ''; inp.focus(); }
+      if (clr) clr.style.display = 'none';
+      runWsFileSearch('');
+    }
+
+    function onWsSearchFocus() {
+      const val = document.getElementById('wsSearchInput')?.value || '';
+      runWsFileSearch(val);
+    }
+
+    function onWsSearchInput(val) {
+      const clr = document.getElementById('wsSearchClrBtn');
+      if (clr) clr.style.display = val ? 'inline-flex' : 'none';
+      clearTimeout(WS_SEARCH_TIMER);
+      WS_SEARCH_TIMER = setTimeout(() => runWsFileSearch(val), 140);
+    }
+
+    function renderWsSearchSuggest(items, q) {
+      const box = document.getElementById('wsSearchSuggest');
+      if (!box) return;
+      WS_SEARCH_RESULTS = items;
+      if (!items.length) {
+        box.innerHTML = `<div class="cop-ws-sug-empty">${q ? `No files matching "${esc(q)}"` : 'No workspace files found'}</div>`;
+        box.classList.add('open');
+        WS_SEARCH_IDX = -1;
+        return;
+      }
+      box.innerHTML = items.map((e, i) => {
+        const [ico, col] = wsFileIcon(e.name, e.is_dir);
+        const pdir = String(e.rel || '').includes('/') ? '/config/' + e.rel.split('/').slice(0, -1).join('/') : '/config';
+        const attJson = JSON.stringify({ path: e.path, name: e.name, size: e.size || 0, kind: e.kind || '', mime: e.mime || '' });
+        const attBtn = e.is_dir ? '' : `<button class="cop-ws-file-act" type="button" title="Attach to prompt" onclick="event.stopPropagation();attachWsFileToPrompt(${esc(attJson)});closeWsSearchSuggest()"><span class="gi gi-sm">attach_file</span></button>`;
+        return `<div class="cop-ws-sug-item ${i === WS_SEARCH_IDX ? 'active' : ''}" data-idx="${i}" onclick="selectWsSearchResult(${i})">
+          <div class="cop-ws-sug-main">
+            <span class="gi gi-sm" style="color:${col};flex-shrink:0">${ico}</span>
+            <div class="cop-ws-sug-txt">
+              <span class="cop-ws-sug-name">${highlightMatch(e.name, q)}</span>
+              <span class="cop-ws-sug-path">${esc(pdir)}</span>
+            </div>
+          </div>
+          <div class="cop-ws-sug-meta"><span>${e.is_dir ? 'dir' : formatFileBytes(e.size)}</span>${attBtn}</div>
+        </div>`;
+      }).join('');
+      box.classList.add('open');
+    }
+
+    async function runWsFileSearch(rawQ) {
+      const q = String(rawQ || '').trim();
+      const mySeq = ++WS_SEARCH_SEQ;
+      try {
+        const d = await api('api/workspace/search?q=' + encodeURIComponent(q) + '&limit=20');
+        if (mySeq !== WS_SEARCH_SEQ) return;
+        WS_SEARCH_IDX = (d.results || []).length ? 0 : -1;
+        renderWsSearchSuggest(d.results || [], q);
+      } catch (e) {
+        if (mySeq !== WS_SEARCH_SEQ) return;
+        const box = document.getElementById('wsSearchSuggest');
+        if (box) { box.innerHTML = `<div class="cop-ws-sug-empty" style="color:#dc2626">${esc(e.message)}</div>`; box.classList.add('open'); }
+      }
+    }
+
+    function selectWsSearchResult(idx) {
+      const item = WS_SEARCH_RESULTS[idx];
+      if (!item) return;
+      closeWsSearchSuggest();
+      if (item.is_dir) loadWsFiles(item.path);
+      else openWsFile(item.path);
+    }
+
+    function onWsSearchKey(e) {
+      const box = document.getElementById('wsSearchSuggest');
+      const isOpen = box && box.classList.contains('open');
+      if (e.key === 'Escape') { closeWsSearchSuggest(); return; }
+      if (!isOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { onWsSearchFocus(); return; }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (!WS_SEARCH_RESULTS.length) return;
+        WS_SEARCH_IDX = (WS_SEARCH_IDX + 1) % WS_SEARCH_RESULTS.length;
+        renderWsSearchSuggest(WS_SEARCH_RESULTS, e.target.value.trim());
+        box.querySelector(`.cop-ws-sug-item[data-idx="${WS_SEARCH_IDX}"]`)?.scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!WS_SEARCH_RESULTS.length) return;
+        WS_SEARCH_IDX = (WS_SEARCH_IDX - 1 + WS_SEARCH_RESULTS.length) % WS_SEARCH_RESULTS.length;
+        renderWsSearchSuggest(WS_SEARCH_RESULTS, e.target.value.trim());
+        box.querySelector(`.cop-ws-sug-item[data-idx="${WS_SEARCH_IDX}"]`)?.scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (WS_SEARCH_IDX >= 0 && WS_SEARCH_RESULTS[WS_SEARCH_IDX]) selectWsSearchResult(WS_SEARCH_IDX);
+        else runWsFileSearch(e.target.value);
+      }
+    }
+
+    document.addEventListener('click', (ev) => {
+      const wrap = document.getElementById('wsSearchWrap');
+      if (wrap && !wrap.contains(ev.target)) closeWsSearchSuggest();
+    });
+
+    // -----------------------------------------------------------------------
+    // Global Spotlight & AI Semantic Search (Ctrl+K / Search icon next to model)
+    // -----------------------------------------------------------------------
+    let GS_KIND = 'all';
+    let GS_ITEMS = [];
+    let GS_IDX = -1;
+    let GS_TIMER = null;
+    let GS_SEQ = 0;
+    let GS_AI_ACTIVE = false;
+
+    function highlightTermsHtml(text, terms) {
+      let out = esc(String(text || ''));
+      const uniq = [...new Set((terms || []).map(t => String(t || '').trim()).filter(t => t.length >= 2))].sort((a, b) => b.length - a.length);
+      for (const term of uniq.slice(0, 8)) {
+        const safe = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        try { out = out.replace(new RegExp(`(${safe})`, 'gi'), '<mark>$1</mark>'); } catch {}
+      }
+      return out;
+    }
+
+    function openGlobalSearch(prefill) {
+      const ov = document.getElementById('globalSearchOverlay');
+      const inp = document.getElementById('globalSearchInput');
+      if (!ov || !inp) return;
+      ov.classList.add('open');
+      if (typeof prefill === 'string') inp.value = prefill;
+      document.getElementById('globalSearchClrBtn').style.display = inp.value ? 'inline-flex' : 'none';
+      GS_AI_ACTIVE = false;
+      setTimeout(() => { inp.focus(); inp.select(); }, 20);
+      runGlobalSearch(inp.value);
+    }
+
+    function closeGlobalSearch() {
+      document.getElementById('globalSearchOverlay')?.classList.remove('open');
+      GS_IDX = -1;
+    }
+
+    function clearGlobalSearch() {
+      const inp = document.getElementById('globalSearchInput');
+      if (inp) { inp.value = ''; inp.focus(); }
+      document.getElementById('globalSearchClrBtn').style.display = 'none';
+      GS_AI_ACTIVE = false;
+      runGlobalSearch('');
+    }
+
+    function setGlobalSearchKind(k) {
+      GS_KIND = k || 'all';
+      GS_AI_ACTIVE = false;
+      document.querySelectorAll('#globalSearchTabs .cop-spot-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.kind === GS_KIND);
+      });
+      runGlobalSearch(document.getElementById('globalSearchInput')?.value || '');
+    }
+
+    function onGlobalSearchInput(val) {
+      document.getElementById('globalSearchClrBtn').style.display = val ? 'inline-flex' : 'none';
+      GS_AI_ACTIVE = false;
+      clearTimeout(GS_TIMER);
+      GS_TIMER = setTimeout(() => runGlobalSearch(val), 130);
+    }
+
+    function gsKindMeta(it) {
+      if (it.kind === 'chats') return ['chat_bubble_outline', '#2563eb', 'Chat'];
+      if (it.kind === 'attachments') return ['attach_file', '#16a34a', 'Attachment'];
+      if (it.kind === 'artifacts') return ['auto_awesome_mosaic', '#7c3aed', 'Artifact'];
+      const [ico, col] = wsFileIcon(it.name || it.title || '', false);
+      return [ico, col, 'File'];
+    }
+
+    function renderGlobalSearchList(q) {
+      const body = document.getElementById('globalSearchBody');
+      const hint = document.getElementById('globalSearchModeHint');
+      if (!body) return;
+      if (hint) hint.textContent = q ? 'Press Enter to run AI Semantic Search if you can’t remember exact words' : 'Showing recent chats, attachments, artifacts & workspace files';
+      const terms = String(q || '').trim().split(/\s+/).filter(Boolean);
+      let html = '';
+      if (q.trim()) {
+        html += `<div class="cop-spot-ai-banner" onclick="runGlobalAiSearch()">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0">
+            <span class="cop-spot-ico" style="background:#fff;border-color:#93c5fd;margin-top:0"><span class="gi gi-sm" style="color:#2563eb">auto_awesome</span></span>
+            <div style="min-width:0">
+              <div style="font-size:13px;font-weight:700;color:#1e3a8a">Semantic AI Search across all chats & files</div>
+              <div style="font-size:11.5px;color:#3b82f6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Find what you meant for “${esc(q.trim())}” and surface referenced attachments</div>
+            </div>
+          </div>
+          <span class="cop-spot-kbd" style="background:#fff;color:#1d4ed8;border-color:#93c5fd">↵ Ask AI</span>
+        </div>`;
+      }
+      if (!GS_ITEMS.length) {
+        html += `<div style="padding:28px 14px;text-align:center;color:#64748b;font-size:13px">
+          <div style="font-weight:600;color:#334155;margin-bottom:4px">No exact matches found</div>
+          <div>${q.trim() ? 'Hit <strong>Enter</strong> or click <strong>Ask AI</strong> above to search semantically across past conversations.' : 'Start typing to search across conversations, files, attachments, and artifacts.'}</div>
+        </div>`;
+        body.innerHTML = html;
+        return;
+      }
+      html += GS_ITEMS.map((it, i) => {
+        const [ico, col, lbl] = gsKindMeta(it);
+        const canAtt = Boolean(it.path);
+        const attJson = canAtt ? JSON.stringify({ path: it.path, name: it.name || it.title, size: it.size || 0, kind: it.file_kind || '', mime: it.mime || '' }) : '';
+        const attBtn = canAtt ? `<button class="cop-ws-file-act" type="button" title="Attach to prompt" onclick="event.stopPropagation();attachWsFileToPrompt(${esc(attJson)});closeGlobalSearch()"><span class="gi gi-sm">attach_file</span></button>` : '';
+        return `<div class="cop-spot-item ${i === GS_IDX ? 'active' : ''}" data-idx="${i}" onclick="selectGlobalSearchItem(${i})">
+          <div class="cop-spot-item-main">
+            <span class="cop-spot-ico"><span class="gi gi-sm" style="color:${col}">${ico}</span></span>
+            <div class="cop-spot-txt">
+              <div class="cop-spot-title">${highlightTermsHtml(it.title || it.name, terms)}</div>
+              <div class="cop-spot-sub">${esc(it.subtitle || '')}</div>
+              ${it.snippet ? `<div class="cop-spot-snip">${highlightTermsHtml(it.snippet, terms)}</div>` : ''}
+            </div>
+          </div>
+          <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0">
+            ${attBtn}
+            <span class="cop-spot-badge ${esc(it.kind)}">${lbl}</span>
+          </div>
+        </div>`;
+      }).join('');
+      body.innerHTML = html;
+    }
+
+    async function runGlobalSearch(rawQ) {
+      const q = String(rawQ || '').trim();
+      const mySeq = ++GS_SEQ;
+      try {
+        const d = await api('api/search/global?q=' + encodeURIComponent(q) + '&kind=' + encodeURIComponent(GS_KIND) + '&limit=30');
+        if (mySeq !== GS_SEQ || GS_AI_ACTIVE) return;
+        const cnts = d.counts || {};
+        ['all','chats','files','attachments','artifacts'].forEach(k => {
+          const el = document.getElementById('gsCnt-' + k);
+          if (el) el.textContent = String(cnts[k] ?? 0);
+        });
+        GS_ITEMS = d.items || [];
+        GS_IDX = -1;
+        renderGlobalSearchList(q);
+      } catch (e) {
+        if (mySeq !== GS_SEQ) return;
+        document.getElementById('globalSearchBody').innerHTML = `<div style="padding:18px;color:#dc2626;font-size:12.5px">Search error: ${esc(e.message)}</div>`;
+      }
+    }
+
+    async function runGlobalAiSearch() {
+      const q = (document.getElementById('globalSearchInput')?.value || '').trim();
+      if (!q) return;
+      GS_AI_ACTIVE = true;
+      const body = document.getElementById('globalSearchBody');
+      const hint = document.getElementById('globalSearchModeHint');
+      if (hint) hint.textContent = 'Running autonomous semantic search across your chats & files…';
+      body.innerHTML = `<div style="padding:26px 16px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center">
+        <div class="cld-thinking-pill"><span class="cld-state-ico running" style="width:15px;height:15px"></span><span class="cld-shimmer-txt">Searching past conversations, attachments & artifacts semantically…</span></div>
+        <div style="font-size:11.5px;color:#64748b">Finding relevant context for “${esc(q)}”</div>
+      </div>`;
+      try {
+        const d = await api('api/search/ai', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ query: q }),
+        });
+        if (!GS_AI_ACTIVE) return;
+        const kws = (d.keywords || []).length ? d.keywords : q.split(/\s+/).filter(Boolean);
+        const matches = d.matches || [];
+        const rfiles = d.referenced_files || [];
+        if (hint) hint.textContent = `${d.mode === 'semantic' ? 'AI Semantic Search' : 'Smart Keyword Fallback'} · scanned ${d.chats_scanned || 0} chat(s)`;
+        const matchesHtml = matches.length
+          ? matches.map(m => {
+              const fchips = (m.files || []).map(f => {
+                const [ico, col] = wsFileIcon(f.name || '', false);
+                return `<span class="cop-spot-badge ${f.ref_type === 'artifact' ? 'artifacts' : 'attachments'}" style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;text-transform:none;font-weight:600" onclick="event.stopPropagation();closeGlobalSearch();openWsFile(${esc(JSON.stringify(f.path))})" title="${esc(f.path)}"><span class="gi" style="font-size:12px;color:${col}">${ico}</span><span>${esc(f.name)}</span></span>`;
+              }).join('');
+              return `<div class="cop-spot-match-card" onclick="closeGlobalSearch();openChat(${esc(JSON.stringify(m.session_id))}, '', ${esc(JSON.stringify(m.message_id || ''))})">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                  <strong style="font-size:13px;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${highlightTermsHtml(m.session_title, kws)}</strong>
+                  <span style="font-size:10.5px;color:#64748b;flex-shrink:0">${esc((m.updated_at || '').slice(0,10))}</span>
+                </div>
+                ${m.reason ? `<div style="font-size:11px;color:#1d4ed8;font-weight:500">${esc(m.reason)}</div>` : ''}
+                ${m.excerpt ? `<div class="cop-spot-snip">${highlightTermsHtml(m.excerpt, kws)}</div>` : ''}
+                ${fchips ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:2px">${fchips}</div>` : ''}
+              </div>`;
+            }).join('')
+          : `<div style="padding:14px;border:1px dashed #cbd5e1;border-radius:12px;color:#64748b;font-size:12.5px">No specific matching conversations cited.</div>`;
+
+        const railHtml = rfiles.length
+          ? rfiles.map(f => {
+              const [ico, col] = wsFileIcon(f.name || '', false);
+              const attJson = JSON.stringify({ path: f.path, name: f.name, size: f.size || 0, kind: f.kind || '' });
+              return `<div class="cop-spot-file-card" onclick="closeGlobalSearch();openWsFile(${esc(JSON.stringify(f.path))})" title="${esc(f.path)}">
+                <div style="display:flex;align-items:center;gap:7px;min-width:0;flex:1">
+                  <span class="gi gi-sm" style="color:${col};flex-shrink:0">${ico}</span>
+                  <div style="min-width:0">
+                    <div style="font-size:12px;font-weight:600;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${highlightTermsHtml(f.name, kws)}</div>
+                    <div style="font-size:10.5px;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.ref_type === 'workspace' ? 'Workspace file' : `${f.ref_type} · ${f.session_title}`)}</div>
+                  </div>
+                </div>
+                <button class="cop-ws-file-act" type="button" title="Attach to prompt" onclick="event.stopPropagation();attachWsFileToPrompt(${esc(attJson)});closeGlobalSearch()"><span class="gi gi-sm">attach_file</span></button>
+              </div>`;
+            }).join('')
+          : `<div style="font-size:11.5px;color:#94a3b8;padding:4px 0">No referenced files in matched chats.</div>`;
+
+        body.innerHTML = `<div class="cop-spot-ai-wrap">
+          <div class="cop-spot-ai-answer">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+              <span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:#1d4ed8;text-transform:uppercase;letter-spacing:0.04em"><span class="gi gi-sm">auto_awesome</span><span>AI Memory Match</span></span>
+              <button type="button" class="cop-pill-btn" style="padding:2px 8px;font-size:11px" onclick="GS_AI_ACTIVE=false;runGlobalSearch(document.getElementById('globalSearchInput')?.value||'')">Back to list</button>
+            </div>
+            <div>${renderMd(d.answer || '')}</div>
+          </div>
+          <div class="cop-spot-ai-cols">
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <div class="cop-spot-rail-hdr"><span class="gi gi-sm">forum</span><span>Matched Chats (${matches.length})</span></div>
+              ${matchesHtml}
+            </div>
+            <div class="cop-spot-rail">
+              <div class="cop-spot-rail-hdr"><span class="gi gi-sm">attach_file</span><span>Files & Attachments (${rfiles.length})</span></div>
+              ${railHtml}
+            </div>
+          </div>
+        </div>`;
+      } catch (e) {
+        if (hint) hint.textContent = 'AI search failed';
+        body.innerHTML = `<div style="padding:18px;color:#dc2626;font-size:12.5px">AI Search failed: ${esc(e.message)}</div>`;
+      }
+    }
+
+    function selectGlobalSearchItem(idx) {
+      const it = GS_ITEMS[idx];
+      if (!it) return;
+      closeGlobalSearch();
+      if (it.kind === 'files') {
+        openWsFile(it.path);
+      } else if (it.kind === 'attachments' || it.kind === 'artifacts') {
+        if (it.session_id) openChat(it.session_id, '', it.message_id || '');
+        if (it.path) openWsFile(it.path);
+      } else {
+        openChat(it.session_id, '', it.message_id || '');
+      }
+    }
+
+    function onGlobalSearchKey(e) {
+      if (e.key === 'Escape') { e.preventDefault(); closeGlobalSearch(); return; }
+      if (e.key === 'ArrowDown') {
+        if (GS_AI_ACTIVE || !GS_ITEMS.length) return;
+        e.preventDefault();
+        GS_IDX = (GS_IDX + 1) % GS_ITEMS.length;
+        renderGlobalSearchList(e.target.value);
+        document.querySelector(`#globalSearchBody .cop-spot-item[data-idx="${GS_IDX}"]`)?.scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'ArrowUp') {
+        if (GS_AI_ACTIVE || !GS_ITEMS.length) return;
+        e.preventDefault();
+        GS_IDX = GS_IDX <= 0 ? GS_ITEMS.length - 1 : GS_IDX - 1;
+        renderGlobalSearchList(e.target.value);
+        document.querySelector(`#globalSearchBody .cop-spot-item[data-idx="${GS_IDX}"]`)?.scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (!GS_AI_ACTIVE && GS_IDX >= 0 && GS_ITEMS[GS_IDX] && !e.shiftKey) {
+          selectGlobalSearchItem(GS_IDX);
+        } else {
+          runGlobalAiSearch();
+        }
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        const ov = document.getElementById('globalSearchOverlay');
+        if (ov && ov.classList.contains('open')) closeGlobalSearch();
+        else openGlobalSearch();
+      }
+    });
+
     async function loadWsFiles(dir) {
       WS_CUR_PATH = dir || '/config';
       try {
@@ -2653,7 +4335,9 @@
         document.getElementById('wsCurPath').textContent = d.root;
         document.getElementById('wsFilesList').innerHTML = (d.entries || []).map(e => {
           const [ico, col] = wsFileIcon(e.name, e.is_dir);
-          return `<div class="cop-ws-file" onclick="${e.is_dir ? `loadWsFiles('${esc(e.path)}')` : `openWsFile('${esc(e.path)}')`}"><span style="display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden"><span class="gi gi-sm" style="color:${col}">${ico}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e.name)}</span></span><span style="color:#64748b;flex-shrink:0">${e.is_dir ? 'dir' : e.size + ' B'}</span></div>`;
+          const attJson = JSON.stringify({ path: e.path, name: e.name, size: e.size || 0 });
+          const attBtn = e.is_dir ? '' : `<button class="cop-ws-file-act" type="button" title="Attach to prompt" onclick="event.stopPropagation();attachWsFileToPrompt(${esc(attJson)})"><span class="gi gi-sm">attach_file</span></button>`;
+          return `<div class="cop-ws-file" onclick="${e.is_dir ? `loadWsFiles('${esc(e.path)}')` : `openWsFile('${esc(e.path)}')`}"><span style="display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden"><span class="gi gi-sm" style="color:${col}">${ico}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e.name)}</span></span><span style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0"><span style="color:#64748b">${e.is_dir ? 'dir' : formatFileBytes(e.size)}</span>${attBtn}</span></div>`;
         }).join('') || '<div style="padding:10px;color:#94a3b8">Empty folder</div>';
       } catch (e) { document.getElementById('wsFilesList').innerHTML = `<div style="padding:10px;color:#dc2626">${esc(e.message)}</div>`; }
     }
@@ -2744,20 +4428,276 @@
       loadWsFiles(p.split('/').slice(0,-1).join('/') || '/config');
     }
 
+    let PTY_SEQ = 0;
+    let PTY_RUNNING = false;
+    let PTY_POLL_ACTIVE = false;
+    let PTY_RAW_LOG = '';
+    let TERM_PWD_MODE = false;
+    let PTY_RESIZE_OBS = null;
+
+    // Authentic Ubuntu (Tango/Yaru) 16-color palette
+    const UBUNTU_ANSI_16 = [
+      '#2e3436', '#cc0000', '#4e9a06', '#c4a000', '#3465a4', '#75507b', '#06989a', '#d3d7cf',
+      '#555753', '#ef2929', '#8ae234', '#fce94f', '#729fcf', '#ad7fa8', '#34e2e2', '#eeeeec',
+    ];
+    function ansi256ToHex(n) {
+      if (n < 0 || n > 255) return '';
+      if (n < 16) return UBUNTU_ANSI_16[n];
+      if (n < 232) {
+        const i = n - 16;
+        const vals = [0, 95, 135, 175, 215, 255];
+        const r = vals[Math.floor(i / 36)];
+        const g = vals[Math.floor((i % 36) / 6)];
+        const b = vals[i % 6];
+        return `rgb(${r},${g},${b})`;
+      }
+      const v = 8 + (n - 232) * 10;
+      return `rgb(${v},${v},${v})`;
+    }
+
+    function applyPtyCarriageReturns(raw) {
+      const stripped = String(raw || '')
+        .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+        .replace(/\x1b\[[0-9;?]*[ -/]*[A-LN-Za-ln-z@]/g, '')
+        .replace(/\x1b[()][A-Za-z0-9]/g, '')
+        .replace(/\x1b[=>]/g, '');
+      const norm = stripped.replace(/\r\n/g, '\n');
+      const lines = norm.split('\n');
+      const out = lines.map(line => {
+        if (line.includes('\r')) {
+          const parts = line.split('\r');
+          line = parts[parts.length - 1];
+        }
+        if (line.includes('\x08')) {
+          let buf = '';
+          for (const ch of line) {
+            if (ch === '\x08') buf = buf.slice(0, -1);
+            else buf += ch;
+          }
+          line = buf;
+        }
+        return line;
+      });
+      return out.join('\n');
+    }
+
+    function ansiToHtml(text) {
+      const clean = applyPtyCarriageReturns(text);
+      const re = /\x1b\[([0-9;]*)m/g;
+      let html = '';
+      let last = 0;
+      let fg = '', bg = '', bold = false, dim = false, italic = false, ul = false, inv = false;
+      let spanOpen = false;
+      let m;
+      while ((m = re.exec(clean)) !== null) {
+        if (m.index > last) html += esc(clean.slice(last, m.index));
+        const codes = (m[1] === '' ? [0] : m[1].split(';').map(x => parseInt(x || '0', 10)));
+        for (let i = 0; i < codes.length; i++) {
+          const c = codes[i];
+          if (c === 0) { fg = ''; bg = ''; bold = false; dim = false; italic = false; ul = false; inv = false; }
+          else if (c === 1) bold = true;
+          else if (c === 2) dim = true;
+          else if (c === 3) italic = true;
+          else if (c === 4) ul = true;
+          else if (c === 7) inv = true;
+          else if (c === 22) { bold = false; dim = false; }
+          else if (c === 23) italic = false;
+          else if (c === 24) ul = false;
+          else if (c === 27) inv = false;
+          else if (c === 39) fg = '';
+          else if (c === 49) bg = '';
+          else if (c >= 30 && c <= 37) fg = UBUNTU_ANSI_16[(c - 30) + (bold ? 8 : 0)];
+          else if (c >= 90 && c <= 97) fg = UBUNTU_ANSI_16[(c - 90) + 8];
+          else if (c >= 40 && c <= 47) bg = UBUNTU_ANSI_16[c - 40];
+          else if (c >= 100 && c <= 107) bg = UBUNTU_ANSI_16[(c - 100) + 8];
+          else if (c === 38 || c === 48) {
+            const isFg = (c === 38);
+            if (codes[i + 1] === 5 && i + 2 < codes.length) {
+              const col = ansi256ToHex(codes[i + 2]);
+              if (isFg) fg = col; else bg = col;
+              i += 2;
+            } else if (codes[i + 1] === 2 && i + 4 < codes.length) {
+              const col = `rgb(${codes[i + 2]},${codes[i + 3]},${codes[i + 4]})`;
+              if (isFg) fg = col; else bg = col;
+              i += 4;
+            }
+          }
+        }
+        if (spanOpen) { html += '</span>'; spanOpen = false; }
+        const effFg = inv ? (bg || '#1e131c') : fg;
+        const effBg = inv ? (fg || '#eeeeec') : bg;
+        const st = [];
+        if (effFg) st.push('color:' + effFg);
+        if (effBg) st.push('background:' + effBg);
+        if (bold) st.push('font-weight:700');
+        if (dim) st.push('opacity:0.72');
+        if (italic) st.push('font-style:italic');
+        if (ul) st.push('text-decoration:underline');
+        if (st.length) {
+          html += `<span style="${st.join(';')}">`;
+          spanOpen = true;
+        }
+        last = re.lastIndex;
+      }
+      if (last < clean.length) html += esc(clean.slice(last));
+      if (spanOpen) html += '</span>';
+      return html;
+    }
+
+    function setTermPasswordMode(on) {
+      const next = Boolean(on);
+      if (next === TERM_PWD_MODE) return;
+      TERM_PWD_MODE = next;
+      const row = document.getElementById('wsTermInputRow');
+      const inp = document.getElementById('wsCmdInput');
+      const cwdLbl = document.getElementById('wsCwdLabel');
+      if (row) row.classList.toggle('is-secret', next);
+      if (cwdLbl) cwdLbl.style.display = next ? 'none' : '';
+      if (inp) {
+        inp.type = next ? 'password' : 'text';
+        inp.setAttribute('autocomplete', next ? 'new-password' : 'off');
+        inp.placeholder = next ? 'Enter password (hidden with *)…' : 'type command or reply to prompt…';
+        if (next) inp.focus({ preventScroll: true });
+      }
+    }
+
+    function renderPtyAppend(chunk, reset) {
+      if (reset) PTY_RAW_LOG = '';
+      if (chunk) PTY_RAW_LOG += chunk;
+      if (PTY_RAW_LOG.length > 70000) PTY_RAW_LOG = PTY_RAW_LOG.slice(-55000);
+      let out = document.getElementById('wsTermPtyOut');
+      const con = document.getElementById('wsTermConsole');
+      if (!con) return;
+      if (!out) {
+        out = document.createElement('pre');
+        out.className = 'cop-term-pty';
+        out.id = 'wsTermPtyOut';
+        con.appendChild(out);
+      }
+      out.innerHTML = ansiToHtml(PTY_RAW_LOG);
+      const plain = applyPtyCarriageReturns(PTY_RAW_LOG).replace(/\x1b\[[0-9;]*m/g, '');
+      LAST_TERM_LOG = plain.slice(-2500);
+      con.scrollTop = con.scrollHeight;
+    }
+
+    function getPtyDims() {
+      const con = document.getElementById('wsTermConsole');
+      const w = con ? Math.max(260, con.clientWidth - 24) : 440;
+      const h = con ? Math.max(180, con.clientHeight - 16) : 380;
+      return {
+        cols: Math.max(48, Math.min(180, Math.floor(w / 6.9))),
+        rows: Math.max(14, Math.min(60, Math.floor(h / 16.5))),
+      };
+    }
+
+    function ensurePtyResizeObserver() {
+      if (PTY_RESIZE_OBS || typeof ResizeObserver === 'undefined') return;
+      const con = document.getElementById('wsTermConsole');
+      if (!con) return;
+      let t = null;
+      PTY_RESIZE_OBS = new ResizeObserver(() => {
+        if (!PTY_RUNNING) return;
+        clearTimeout(t);
+        t = setTimeout(() => {
+          const d = getPtyDims();
+          api('api/workspace/term/resize', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(d) }).catch(() => {});
+        }, 280);
+      });
+      PTY_RESIZE_OBS.observe(con);
+    }
+
+    async function startPtySession(restart) {
+      ensurePtyResizeObserver();
+      if (restart) {
+        PTY_SEQ = 0;
+        PTY_RAW_LOG = '';
+        setTermPasswordMode(false);
+        const con = document.getElementById('wsTermConsole');
+        if (con) con.innerHTML = '<pre class="cop-term-pty" id="wsTermPtyOut"></pre>';
+      }
+      try {
+        const dims = getPtyDims();
+        const d = await api('api/workspace/term/start', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ cwd: WS_CWD, restart: Boolean(restart), cols: dims.cols, rows: dims.rows }),
+        });
+        PTY_RUNNING = Boolean(d.running);
+        if (d.container) {
+          const titleEl = document.getElementById('wsTermTitle');
+          if (titleEl) titleEl.textContent = `${(ME && ME.user) || 'ff'}@${d.container}`;
+        }
+        if (restart || PTY_SEQ === 0) {
+          PTY_SEQ = d.seq || 0;
+          if (d.output) renderPtyAppend(d.output, true);
+        }
+        setTermPasswordMode(Boolean(d.password_mode));
+        startPtyPoll();
+      } catch (e) {
+        renderPtyAppend(`\n[terminal error: ${e.message}]\n`, false);
+      }
+    }
+
+    function stopPtyPoll() {
+      PTY_POLL_ACTIVE = false;
+    }
+
+    async function startPtyPoll() {
+      if (PTY_POLL_ACTIVE) return;
+      PTY_POLL_ACTIVE = true;
+      while (PTY_POLL_ACTIVE) {
+        const open = document.getElementById('wsDrawer')?.classList.contains('open');
+        const active = document.getElementById('wsPane-term')?.classList.contains('active');
+        if (!open || !active) { PTY_POLL_ACTIVE = false; break; }
+        try {
+          const d = await api('api/workspace/term/poll?since=' + PTY_SEQ);
+          PTY_RUNNING = Boolean(d.running);
+          if (d.seq > PTY_SEQ || d.reset) {
+            PTY_SEQ = d.seq || PTY_SEQ;
+            if (d.output || d.reset) renderPtyAppend(d.output || '', Boolean(d.reset));
+          }
+          setTermPasswordMode(Boolean(d.password_mode));
+          if (!d.running) {
+            PTY_POLL_ACTIVE = false;
+            if (d.exit_code !== null && d.exit_code !== undefined) {
+              renderPtyAppend(`\n[session exited (${d.exit_code}) — press Enter or Reset to reconnect]\n`, false);
+            }
+            break;
+          }
+        } catch {
+          await new Promise(r => setTimeout(r, 800));
+        }
+      }
+    }
+
+    async function sendPtyRaw(data, isSecret) {
+      try {
+        if (!PTY_RUNNING) await startPtySession(false);
+        await api('api/workspace/term/input', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ data: String(data), secret: Boolean(isSecret), cwd: WS_CWD }),
+        });
+        if (!PTY_POLL_ACTIVE) startPtyPoll();
+      } catch (e) {
+        renderPtyAppend(`\n[send error: ${e.message}]\n`, false);
+      }
+    }
+
     async function runWsCmd(presetCmd) {
       const inp = document.getElementById('wsCmdInput');
-      const cmd = (presetCmd || inp.value).trim();
-      if (!cmd) return;
-      if (!presetCmd) { inp.value = ''; WS_HIST.push(cmd); WS_HIST_IDX = -1; }
-      const eid = 'u-' + Date.now();
-      appendTermEntry(eid, cmd, false, WS_CWD, '<span class="cop-term-badge">running…</span>', null);
-      try {
-        const d = await api('api/workspace/exec', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ command: cmd, cwd: WS_CWD }) });
-        if (d.cwd) setWsCwd(d.cwd);
-        appendTermEntry(eid, cmd, false, d.cwd || WS_CWD, `<span class="cop-term-ec ${d.exit_code===0?'ok':'err'}">exit ${d.exit_code}</span>`, d.output);
-      } catch (e) {
-        appendTermEntry(eid, cmd, false, WS_CWD, '<span class="cop-term-ec err">err</span>', e.message);
+      const val = presetCmd !== undefined ? String(presetCmd) : inp.value;
+      const isSecret = presetCmd === undefined && TERM_PWD_MODE;
+      if (presetCmd === undefined) inp.value = '';
+      if (!isSecret && val.trim() && presetCmd === undefined) {
+        WS_HIST.push(val);
+        WS_HIST_IDX = -1;
       }
+      if (isSecret) {
+        renderPtyAppend('*'.repeat(Math.min(Math.max(val.length, 0), 32)) + '\n', false);
+        setTermPasswordMode(false);
+        await sendPtyRaw(val + '\n', true);
+        return;
+      }
+      await sendPtyRaw(val + '\n', false);
     }
 
     window.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); startNewChat(); } });

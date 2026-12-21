@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Workspace Health · Load Check</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --ink: #0f172a;
+      --muted: #64748b;
+      --line: #e2e8f0;
+      --ok: #16a34a;
+      --ok-bg: #f0fdf4;
+      --ok-bd: #bbf7d0;
+      --warn: #d97706;
+      --warn-bg: #fffbeb;
+      --warn-bd: #fde68a;
+      --bad: #dc2626;
+      --bad-bg: #fef2f2;
+      --bad-bd: #fecaca;
+      --accent: #2563eb;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+    body { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px 16px; }
+
+    .wrap { width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: 12px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px; }
+    .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; color: var(--ink); letter-spacing: -0.01em; }
+    .brand-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--accent); box-shadow: 0 0 0 3px rgba(37,99,235,0.14); }
+    .navlinks { display: inline-flex; align-items: center; gap: 6px; }
+    .nlink {
+      text-decoration: none; font-size: 12px; font-weight: 500; color: var(--muted);
+      padding: 4px 9px; border-radius: 8px; border: 1px solid transparent; transition: all 140ms ease;
+    }
+    .nlink:hover { color: var(--ink); background: #fff; border-color: var(--line); }
+
+    .card {
+      background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+      padding: 20px; box-shadow: 0 10px 30px rgba(15,23,42,0.05);
+    }
+
+    /* Loader state */
+    .loader {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 12px; padding: 44px 16px; text-align: center;
+    }
+    .spinner {
+      width: 34px; height: 34px; border-radius: 999px;
+      border: 3px solid #e2e8f0; border-top-color: var(--accent);
+      animation: spin 0.78s linear infinite;
+    }
+    .loader-title { font-size: 14px; font-weight: 600; color: var(--ink); }
+    .loader-sub { font-size: 12px; color: var(--muted); min-height: 16px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Status hero */
+    .hero { display: flex; align-items: center; gap: 14px; padding-bottom: 16px; border-bottom: 1px solid #f1f5f9; }
+    .status-orb {
+      width: 44px; height: 44px; border-radius: 14px; flex-shrink: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      border: 1px solid var(--ok-bd); background: var(--ok-bg); position: relative;
+    }
+    .status-orb::before { content: ""; width: 14px; height: 14px; border-radius: 999px; background: var(--ok); }
+    .status-orb.moderate { border-color: var(--warn-bd); background: var(--warn-bg); }
+    .status-orb.moderate::before { background: var(--warn); }
+    .status-orb.heavy { border-color: var(--bad-bd); background: var(--bad-bg); }
+    .status-orb.heavy::before { background: var(--bad); animation: pulseBad 1.6s ease-in-out infinite; }
+    @keyframes pulseBad { 0%, 100% { box-shadow: 0 0 0 0 rgba(220,38,38,0.38); } 50% { box-shadow: 0 0 0 8px rgba(220,38,38,0); } }
+    .hero-txt { min-width: 0; flex: 1; }
+    .hero-title { font-size: 16px; font-weight: 700; letter-spacing: -0.015em; margin: 0; }
+    .hero-sub { font-size: 12.5px; color: var(--muted); margin: 3px 0 0; line-height: 1.4; }
+    .score-pill {
+      font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+      padding: 4px 9px; border-radius: 999px; flex-shrink: 0;
+      background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok-bd);
+    }
+    .score-pill.moderate { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-bd); }
+    .score-pill.heavy { background: var(--bad-bg); color: var(--bad); border-color: var(--bad-bd); }
+
+    /* Simple metrics */
+    .metrics { display: flex; flex-direction: column; gap: 13px; padding: 16px 0; }
+    .metric-row { display: flex; flex-direction: column; gap: 5px; }
+    .metric-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .metric-label { font-size: 12.5px; font-weight: 600; color: #334155; }
+    .metric-val { font-size: 12px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .metric-note { font-size: 11px; color: var(--muted); font-weight: 400; }
+    .bar { height: 7px; border-radius: 999px; background: #eef2f6; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; background: var(--ok); transition: width 420ms cubic-bezier(0.22,1,0.36,1), background 200ms ease; }
+    .bar-fill.moderate { background: var(--warn); }
+    .bar-fill.heavy { background: var(--bad); }
+    .bar-fill.net { background: #3b82f6; }
+
+    /* Abstract chips */
+    .chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-bottom: 14px; }
+    .chip {
+      font-size: 11px; color: #475569; background: #f1f5f9; border: 1px solid #e2e8f0;
+      padding: 3px 8px; border-radius: 999px; font-weight: 500;
+    }
+
+    /* AI recommendation card */
+    .ai-box {
+      margin-top: 2px; border-radius: 13px; padding: 13px 14px;
+      border: 1px solid var(--bad-bd); background: var(--bad-bg);
+    }
+    .ai-box.calm { border-color: #dbeafe; background: #eff6ff; }
+    .ai-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .ai-title { font-size: 12.5px; font-weight: 700; color: #991b1b; }
+    .ai-box.calm .ai-title { color: #1e40af; }
+    .ai-badge {
+      font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+      background: rgba(255,255,255,0.8); color: #475569; border: 1px solid rgba(15,23,42,0.08);
+    }
+    .ai-list { margin: 0; padding-left: 17px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: #334155; line-height: 1.42; }
+    .ai-loading { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+    .mini-spin { width: 13px; height: 13px; border-radius: 999px; border: 2px solid #cbd5e1; border-top-color: var(--accent); animation: spin 0.7s linear infinite; flex-shrink: 0; }
+
+    /* Actions footer */
+    .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #f1f5f9; }
+    .cache-note { font-size: 11px; color: #94a3b8; }
+    .btns { display: inline-flex; align-items: center; gap: 6px; }
+    .btn {
+      height: 30px; padding: 0 11px; border-radius: 9px; font: inherit; font-size: 12px; font-weight: 600;
+      border: 1px solid var(--line); background: #fff; color: #334155; cursor: pointer; transition: all 140ms ease;
+    }
+    .btn:hover:not(:disabled) { background: #f8fafc; border-color: #cbd5e1; }
+    .btn:disabled { opacity: 0.55; cursor: default; }
+    .btn.primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+    .btn.primary:hover:not(:disabled) { background: #1e293b; }
+
+    .err { padding: 14px; border-radius: 12px; background: var(--bad-bg); border: 1px solid var(--bad-bd); color: #991b1b; font-size: 12.5px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand"><span class="brand-dot"></span><span>Workspace Load</span></div>
+      <div class="navlinks">
+        <a class="nlink" href="/">MyAI</a>
+        <a class="nlink" href="https://browser.rohan.run.place/" target="_blank" rel="noopener">Desktop</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="loader" id="loaderBox">
+        <div class="spinner"></div>
+        <div class="loader-title" id="loaderTitle">Computing workspace health…</div>
+        <div class="loader-sub" id="loaderSub">Checking CPU, RAM &amp; network</div>
+      </div>
+
+      <div id="resultBox" class="hidden">
+        <div class="hero">
+          <div class="status-orb" id="statusOrb"></div>
+          <div class="hero-txt">
+            <h1 class="hero-title" id="statusTitle">Running smoothly</h1>
+            <p class="hero-sub" id="statusSub">Your workspace has healthy headroom.</p>
+          </div>
+          <span class="score-pill" id="scorePill">Optimal</span>
+        </div>
+
+        <div class="metrics">
+          <div class="metric-row">
+            <div class="metric-top">
+              <span class="metric-label">CPU</span>
+              <span class="metric-val" id="cpuVal">—</span>
+            </div>
+            <div class="bar"><div class="bar-fill" id="cpuBar" style="width:0%"></div></div>
+          </div>
+
+          <div class="metric-row">
+            <div class="metric-top">
+              <span class="metric-label">RAM</span>
+              <span class="metric-val" id="ramVal">—</span>
+            </div>
+            <div class="bar"><div class="bar-fill" id="ramBar" style="width:0%"></div></div>
+          </div>
+
+          <div class="metric-row">
+            <div class="metric-top">
+              <span class="metric-label">Network</span>
+              <span class="metric-val" id="netVal">—</span>
+            </div>
+            <div class="bar"><div class="bar-fill net" id="netBar" style="width:0%"></div></div>
+          </div>
+        </div>
+
+        <div class="chips" id="chipsRow"></div>
+
+        <div id="aiContainer"></div>
+
+        <div class="foot">
+          <span class="cache-note" id="cacheNote">—</span>
+          <div class="btns">
+            <button type="button" class="btn" id="diagBtn" onclick="fetchLoad(false, true)">Diagnose lag</button>
+            <button type="button" class="btn primary" id="refreshBtn" onclick="fetchLoad(true, false)">Refresh</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="errBox" class="err hidden"></div>
+    </div>
+  </div>
+
+  <script>
+    const STEPS = [
+      'Checking CPU, RAM & network',
+      'Comparing against workspace baseline',
+      'Checking responsiveness headroom',
+    ];
+    let stepTimer = null;
+
+    function startLoader(title, sub) {
+      document.getElementById('loaderBox').classList.remove('hidden');
+      document.getElementById('resultBox').classList.add('hidden');
+      document.getElementById('errBox').classList.add('hidden');
+      document.getElementById('loaderTitle').textContent = title || 'Computing workspace health…';
+      let i = 0;
+      document.getElementById('loaderSub').textContent = sub || STEPS[0];
+      clearInterval(stepTimer);
+      stepTimer = setInterval(() => {
+        i = (i + 1) % STEPS.length;
+        document.getElementById('loaderSub').textContent = STEPS[i];
+      }, 900);
+    }
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function barClass(pct) {
+      if (pct >= 80) return 'heavy';
+      if (pct >= 58) return 'moderate';
+      return '';
+    }
+
+    function render(d) {
+      clearInterval(stepTimer);
+      document.getElementById('loaderBox').classList.add('hidden');
+      document.getElementById('errBox').classList.add('hidden');
+      document.getElementById('resultBox').classList.remove('hidden');
+
+      const st = d.status || 'optimal'; // optimal | moderate | heavy | stopped
+      const orb = document.getElementById('statusOrb');
+      const pill = document.getElementById('scorePill');
+      orb.className = 'status-orb ' + (st === 'heavy' ? 'heavy' : (st === 'moderate' ? 'moderate' : ''));
+      pill.className = 'score-pill ' + (st === 'heavy' ? 'heavy' : (st === 'moderate' ? 'moderate' : ''));
+
+      const labels = { optimal: 'Optimal', moderate: 'Moderate', heavy: 'Heavy load', stopped: 'Stopped' };
+      pill.textContent = labels[st] || st;
+      document.getElementById('statusTitle').textContent = d.title || 'Workspace status';
+      document.getElementById('statusSub').textContent = d.summary || '';
+
+      const m = d.metrics || {};
+      const cpuPct = Math.max(0, Math.min(100, Number(m.cpu_load_pct || 0)));
+      const ramPct = Math.max(0, Math.min(100, Number(m.ram_pct || 0)));
+      const netPct = Math.max(4, Math.min(100, Number(m.net_load_pct || 8)));
+
+      document.getElementById('cpuVal').innerHTML = `${Math.round(cpuPct)}% <span class="metric-note">(${esc(m.cpu_label || 'normal')})</span>`;
+      const cpuBar = document.getElementById('cpuBar');
+      cpuBar.style.width = cpuPct + '%';
+      cpuBar.className = 'bar-fill ' + barClass(cpuPct);
+
+      document.getElementById('ramVal').innerHTML = `${esc(m.ram_used_label || '—')} <span class="metric-note">(${Math.round(ramPct)}%)</span>`;
+      const ramBar = document.getElementById('ramBar');
+      ramBar.style.width = ramPct + '%';
+      ramBar.className = 'bar-fill ' + barClass(ramPct);
+
+      document.getElementById('netVal').innerHTML = `${esc(m.net_label || '—')} <span class="metric-note">(${esc(m.net_activity || 'low')})</span>`;
+      document.getElementById('netBar').style.width = netPct + '%';
+
+      const chips = [];
+      if (d.headroom) chips.push(`Headroom: ${d.headroom}`);
+      if (m.app_weight) chips.push(`Apps/Tabs: ${m.app_weight}`);
+      if (d.workspace_state) chips.push(`State: ${d.workspace_state}`);
+      if (Array.isArray(m.top_apps)) {
+        m.top_apps.slice(0, 3).forEach(a => chips.push(`${a.name}: ${a.mem_mb} MB`));
+      }
+      document.getElementById('chipsRow').innerHTML = chips.map(c => `<span class="chip">${esc(c)}</span>`).join('');
+
+      const ai = d.recommendation;
+      const aiEl = document.getElementById('aiContainer');
+      if (ai && Array.isArray(ai.actions) && ai.actions.length) {
+        const calm = st !== 'heavy';
+        aiEl.innerHTML = `
+          <div class="ai-box ${calm ? 'calm' : ''}">
+            <div class="ai-head">
+              <span class="ai-title">${esc(ai.headline || 'Recommended actions')}</span>
+              <span class="ai-badge">${esc(ai.source || 'firm/fast')}</span>
+            </div>
+            <ul class="ai-list">${ai.actions.map(a => `<li>${esc(a)}</li>`).join('')}</ul>
+          </div>`;
+      } else {
+        aiEl.innerHTML = '';
+      }
+
+      const diagBtn = document.getElementById('diagBtn');
+      if (diagBtn) diagBtn.style.display = (st === 'heavy' && ai) ? 'none' : '';
+
+      const c = d.cache || {};
+      const cNote = document.getElementById('cacheNote');
+      if (c.hit) {
+        cNote.textContent = `Cached (${c.backend || 'redis'}) · ${c.age_s ?? 0}s ago`;
+      } else {
+        cNote.textContent = `Fresh · cached in ${c.backend || 'redis'}`;
+      }
+    }
+
+    async function fetchLoad(forceRefresh, forceDiagnose) {
+      const refBtn = document.getElementById('refreshBtn');
+      const diagBtn = document.getElementById('diagBtn');
+      if (refBtn) refBtn.disabled = true;
+      if (diagBtn) diagBtn.disabled = true;
+
+      if (forceDiagnose) {
+        const aiEl = document.getElementById('aiContainer');
+        if (aiEl) aiEl.innerHTML = `<div class="ai-box calm"><div class="ai-loading"><span class="mini-spin"></span><span>Analyzing lag causes with Firm Fast…</span></div></div>`;
+      } else if (!document.getElementById('resultBox').classList.contains('hidden')) {
+        // Keep current layout crisp while refreshing
+        document.getElementById('cacheNote').textContent = 'Computing…';
+      } else {
+        startLoader('Computing workspace health…');
+      }
+
+      try {
+        const qs = new URLSearchParams();
+        if (forceRefresh) qs.set('refresh', '1');
+        if (forceDiagnose) qs.set('diagnose', '1');
+        const url = 'api/workspace/load' + (qs.toString() ? '?' + qs.toString() : '');
+        const r = await fetch(url, { cache: 'no-store' });
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+        render(data);
+      } catch (e) {
+        clearInterval(stepTimer);
+        document.getElementById('loaderBox').classList.add('hidden');
+        const eb = document.getElementById('errBox');
+        eb.textContent = 'Unable to compute workspace health: ' + e.message;
+        eb.classList.remove('hidden');
+      } finally {
+        if (refBtn) refBtn.disabled = false;
+        if (diagBtn) diagBtn.disabled = false;
+      }
+    }
+
+    fetchLoad(false, false);
+  </script>
+</body>
+</html>
