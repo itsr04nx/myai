@@ -8,17 +8,18 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20,400,0,0" />
-  <link rel="stylesheet" href="https://ui.rohan.run.place/run-ui.css?v=3" />
-  <script src="https://ui.rohan.run.place/run-ui.js?v=3" defer></script>
+  <link rel="stylesheet" href="https://ui.rohan.run.place/run-ui.css?v=20261221_global" />
+  <script>(function(){try{var c=document.cookie,s=c.indexOf("rui_theme=dark")!==-1?"dark":c.indexOf("rui_theme=light")!==-1?"light":localStorage.getItem("rui-theme"),t=(s==="dark"||s==="light")?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+  <script src="https://ui.rohan.run.place/run-ui.js?v=20261221_global" defer></script>
   <script src="mermaid.min.js" defer></script>
   <style>
     :root {
       --cop-side-w: 264px;
       --cop-ws-w: 430px;
-      --cop-bg: #f8fafc;
-      --cop-surface: #ffffff;
-      --cop-border: #e2e8f0;
-      --cop-blue: #2563eb;
+      --cop-bg: var(--rui-bg, #f8fafc);
+      --cop-surface: var(--rui-surface, #ffffff);
+      --cop-border: var(--rui-border, #e2e8f0);
+      --cop-blue: var(--rui-primary, #2563eb);
       --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
     }
     * { box-sizing: border-box; }
@@ -1341,6 +1342,28 @@
       .cop-msg-body { max-width: 95%; }
       .cop-empty-heading h2 { font-size: 1.45rem; }
     }
+  
+    html[data-theme="dark"] .cop-sidebar,
+    html[data-theme="dark"] .cop-main,
+    html[data-theme="dark"] .cop-topbar,
+    html[data-theme="dark"] .cop-ws-drawer,
+    html[data-theme="dark"] .cop-composer,
+    html[data-theme="dark"] .cop-card,
+    html[data-theme="dark"] .cop-modal {
+      background: var(--rui-surface) !important;
+      border-color: var(--rui-border) !important;
+      color: var(--rui-text) !important;
+    }
+    html[data-theme="dark"] .cop-main,
+    html[data-theme="dark"] body { background: var(--rui-bg) !important; color: var(--rui-text) !important; }
+    html[data-theme="dark"] .cop-composer textarea,
+    html[data-theme="dark"] input,
+    html[data-theme="dark"] select,
+    html[data-theme="dark"] textarea {
+      color: var(--rui-text);
+      border-color: var(--rui-border);
+    }
+    
   </style>
   <link rel="stylesheet" href="https://ui.rohan.run.place/run-ui-loader.css?v=20261219">
   <script src="https://ui.rohan.run.place/run-ui-loader.js?v=20261219" defer></script>

@@ -4,13 +4,16 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Workspace Health · Load Check</title>
+  <link rel="stylesheet" href="https://ui.rohan.run.place/run-ui.css?v=20261221_global">
+  <script>(function(){try{var c=document.cookie,s=c.indexOf("rui_theme=dark")!==-1?"dark":c.indexOf("rui_theme=light")!==-1?"light":localStorage.getItem("rui-theme"),t=(s==="dark"||s==="light")?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
+  <script src="https://ui.rohan.run.place/run-ui.js?v=20261221_global" defer></script>
   <style>
     :root {
-      --bg: #f8fafc;
-      --card: #ffffff;
-      --ink: #0f172a;
-      --muted: #64748b;
-      --line: #e2e8f0;
+      --bg: var(--rui-bg, #f8fafc);
+      --card: var(--rui-surface, #ffffff);
+      --ink: var(--rui-text, #0f172a);
+      --muted: var(--rui-text-muted, #64748b);
+      --line: var(--rui-border, #e2e8f0);
       --ok: #16a34a;
       --ok-bg: #f0fdf4;
       --ok-bd: #bbf7d0;
@@ -20,8 +23,9 @@
       --bad: #dc2626;
       --bad-bg: #fef2f2;
       --bad-bd: #fecaca;
-      --accent: #2563eb;
+      --accent: var(--rui-primary, #2563eb);
     }
+    html[data-theme="dark"] { --ok-bg: rgba(34,197,94,.12); --ok-bd: rgba(74,222,128,.3); --warn-bg: rgba(245,158,11,.12); --warn-bd: rgba(251,191,36,.3); --bad-bg: rgba(239,68,68,.12); --bad-bd: rgba(248,113,113,.3); }
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
     body { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px 16px; }
