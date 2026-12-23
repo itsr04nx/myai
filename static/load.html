@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Workspace Health · Load Check</title>
-  <link rel="stylesheet" href="https://ui.rohan.run.place/run-ui.css?v=20261221_global">
+  <link rel="stylesheet" href="https://ui.rohan.run.place/run-ui.css?v=20261223_global2">
   <script>(function(){try{var c=document.cookie,s=c.indexOf("rui_theme=dark")!==-1?"dark":c.indexOf("rui_theme=light")!==-1?"light":localStorage.getItem("rui-theme"),t=(s==="dark"||s==="light")?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <script src="https://ui.rohan.run.place/run-ui.js?v=20261221_global" defer></script>
+  <script src="https://ui.rohan.run.place/run-ui.js?v=20261223_global2" defer></script>
   <style>
     :root {
       --bg: var(--rui-bg, #f8fafc);
@@ -136,6 +136,113 @@
 
     .err { padding: 14px; border-radius: 12px; background: var(--bad-bg); border: 1px solid var(--bad-bd); color: #991b1b; font-size: 12.5px; }
     .hidden { display: none !important; }
+
+    /* Complete Matte Black & Light component fixes for Workspace Load */
+    html[data-theme="dark"],
+    html[data-theme="dark"] body {
+      background: var(--rui-bg, #050507) !important;
+      color: var(--rui-text, #f4f4f6) !important;
+    }
+    html[data-theme="dark"] .card {
+      background: var(--rui-surface, #0c0c10) !important;
+      border-color: var(--rui-border, #22222c) !important;
+      box-shadow: 0 12px 36px rgba(0,0,0,0.45) !important;
+      color: var(--rui-text, #f4f4f6) !important;
+    }
+    html[data-theme="dark"] .brand,
+    html[data-theme="dark"] .hero-title,
+    html[data-theme="dark"] .metric-val,
+    html[data-theme="dark"] .loader-title {
+      color: var(--rui-text, #f4f4f6) !important;
+    }
+    html[data-theme="dark"] .hero-sub,
+    html[data-theme="dark"] .metric-note,
+    html[data-theme="dark"] .loader-sub,
+    html[data-theme="dark"] .nlink {
+      color: var(--rui-text-muted, #8a8a98) !important;
+    }
+    html[data-theme="dark"] .metric-label {
+      color: var(--rui-text-secondary, #c2c2cc) !important;
+    }
+    html[data-theme="dark"] .nlink:hover {
+      background: var(--rui-surface-subtle, #141419) !important;
+      border-color: var(--rui-border, #22222c) !important;
+      color: var(--rui-text, #f4f4f6) !important;
+    }
+    html[data-theme="dark"] .hero {
+      border-bottom-color: var(--rui-border, #22222c) !important;
+    }
+    html[data-theme="dark"] .foot {
+      border-top-color: var(--rui-border, #22222c) !important;
+    }
+    html[data-theme="dark"] .cache-note {
+      color: var(--rui-text-subtle, #71717a) !important;
+    }
+    html[data-theme="dark"] .spinner,
+    html[data-theme="dark"] .mini-spin {
+      border-color: #262632 !important;
+      border-top-color: #3b82f6 !important;
+    }
+    html[data-theme="dark"] .bar {
+      background: #1c1c26 !important;
+    }
+    html[data-theme="dark"] .chip {
+      background: #141419 !important;
+      border-color: #262632 !important;
+      color: #d4d4dc !important;
+    }
+    html[data-theme="dark"] .btn {
+      background: #141419 !important;
+      border-color: #2a2a38 !important;
+      color: #f4f4f6 !important;
+    }
+    html[data-theme="dark"] .btn:hover:not(:disabled) {
+      background: #1e1e2a !important;
+      border-color: #3b82f6 !important;
+      color: #ffffff !important;
+    }
+    html[data-theme="dark"] .btn.primary {
+      background: #2563eb !important;
+      border-color: #3b82f6 !important;
+      color: #ffffff !important;
+    }
+    html[data-theme="dark"] .btn.primary:hover:not(:disabled) {
+      background: #1d4ed8 !important;
+      border-color: #60a5fa !important;
+    }
+    html[data-theme="dark"] .ai-box {
+      background: rgba(239,68,68,0.12) !important;
+      border-color: rgba(248,113,113,0.32) !important;
+    }
+    html[data-theme="dark"] .ai-title {
+      color: #fca5a5 !important;
+    }
+    html[data-theme="dark"] .ai-box.calm {
+      background: rgba(59,130,246,0.12) !important;
+      border-color: rgba(96,165,250,0.3) !important;
+    }
+    html[data-theme="dark"] .ai-box.calm .ai-title {
+      color: #93c5fd !important;
+    }
+    html[data-theme="dark"] .ai-list {
+      color: #d4d4dc !important;
+    }
+    html[data-theme="dark"] .ai-badge {
+      background: rgba(20,20,25,0.9) !important;
+      border-color: #2a2a38 !important;
+      color: #a1a1aa !important;
+    }
+    html[data-theme="dark"] .err {
+      background: rgba(239,68,68,0.12) !important;
+      border-color: rgba(248,113,113,0.32) !important;
+      color: #fca5a5 !important;
+    }
+    html[data-theme="dark"] .status-orb.heavy::before { background: #ef4444; }
+    html[data-theme="dark"] .status-orb.moderate::before { background: #f59e0b; }
+    html[data-theme="dark"] .status-orb::before { background: #22c55e; }
+    html[data-theme="dark"] .score-pill { color: #4ade80 !important; }
+    html[data-theme="dark"] .score-pill.moderate { color: #fbbf24 !important; }
+    html[data-theme="dark"] .score-pill.heavy { color: #f87171 !important; }
   </style>
 </head>
 <body>
