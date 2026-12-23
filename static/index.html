@@ -4,7 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MyAI</title>
-  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="https://ui.rohan.run.place/brand/assets/myai/favicon-32.png">
+  <link rel="icon" type="image/x-icon" href="https://ui.rohan.run.place/brand/assets/myai/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="https://ui.rohan.run.place/brand/assets/myai/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20,400,0,0" />
@@ -1458,7 +1460,7 @@
     <aside class="cop-side" id="copSidebar">
       <div class="cop-side-top">
         <a class="cop-brand" href="./">
-          <img src="favicon.svg" alt="MyAI" />
+          <img src="https://ui.rohan.run.place/brand/assets/myai/icon-128.png" alt="MyAI" />
           <span>MyAI</span>
         </a>
         <div class="cop-side-actions">
@@ -2414,7 +2416,7 @@
       } else if (window.__ORPHAN_LAST_USER) {
         const um = window.__ORPHAN_LAST_USER;
         document.getElementById('chatStream')?.insertAdjacentHTML('beforeend', `
-          <div class="cop-msg assistant"><img class="cop-msg-ava" src="favicon.svg" alt="MyAI" />
+          <div class="cop-msg assistant"><img class="cop-msg-ava" src="https://ui.rohan.run.place/brand/assets/myai/icon-128.png" alt="MyAI" />
             <div class="cop-msg-body">
               <div class="cop-bubble" style="border-color:#fde68a;background:#fffbeb;color:#92400e">
                 Previous generation did not finish before service restart.
@@ -2598,7 +2600,7 @@
       const meta = m.model ? `<div class="cop-msg-meta"><span style="display:inline-flex;align-items:center;gap:4px"><span class="gi gi-sm">smart_toy</span>${esc(m.provider ? m.provider + ' / ' : '')}${esc(m.model)}</span>${m.latency_ms ? `<span>${Math.round(m.latency_ms)} ms</span>` : ''}${(m.tokens_in || m.tokens_out) ? `<span>${m.tokens_in}→${m.tokens_out} tok</span>` : ''}</div>` : '';
 
       return `<div class="cop-msg assistant" id="msg-${esc(mid)}">
-        <img class="cop-msg-ava" src="favicon.svg" alt="MyAI" />
+        <img class="cop-msg-ava" src="https://ui.rohan.run.place/brand/assets/myai/icon-128.png" alt="MyAI" />
         <div class="cop-msg-body">
           ${traceHtml}
           <div class="cop-bubble">${renderMd(m.content)}</div>
@@ -2917,7 +2919,7 @@
       const liveId = 'live-' + Date.now();
       stream.insertAdjacentHTML('beforeend', `
         <div id="${liveId}" class="cop-msg assistant">
-          <img class="cop-msg-ava" src="favicon.svg" alt="MyAI" />
+          <img class="cop-msg-ava" src="https://ui.rohan.run.place/brand/assets/myai/icon-128.png" alt="MyAI" />
           <div class="cop-msg-body">
             <div class="live-tools"></div>
             <div class="live-status">
