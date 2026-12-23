@@ -5723,7 +5723,7 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
             payload["tool_choice"] = "auto"
 
         try:
-            resp = gateway_request(user["user"], "/v1/chat/completions", payload=payload, timeout=45, max_attempts=2)
+            resp = gateway_request(user["user"], "/v1/chat/completions", payload=payload, timeout=30, max_attempts=3)
         except Exception as gw_exc:
             err_txt = str(gw_exc)
             dur_err = round((time.time() - t0) * 1000, 1)
