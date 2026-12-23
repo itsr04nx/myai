@@ -28,7 +28,7 @@
   fab.id = 'firm-copilot-fab';
   fab.type = 'button';
   fab.title = 'Open MyAI (Alt+K)';
-  fab.innerHTML = '<img src="' + embedBase + 'favicon.svg" alt="" /><span>MyAI</span>';
+  fab.innerHTML = '<img src="https://ui.rohan.run.place/brand/assets/myai/icon-128.png" alt="" style="border-radius:6px" /><span>MyAI</span>';
 
   var drawer = document.createElement('aside');
   drawer.id = 'firm-copilot-drawer';
