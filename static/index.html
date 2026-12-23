@@ -1364,6 +1364,91 @@
       border-color: var(--rui-border);
     }
     
+  
+    /* Matte Black Fix v2 — myai */
+    html[data-theme="dark"] body,
+    html[data-theme="dark"] .cop-main {
+      background: var(--rui-bg, #050507) !important;
+      color: var(--rui-text, #f4f4f6) !important;
+    }
+    html[data-theme="dark"] .cop-side,
+    html[data-theme="dark"] .cop-side-top,
+    html[data-theme="dark"] .cop-side-foot,
+    html[data-theme="dark"] .cop-ws,
+    html[data-theme="dark"] .cop-ws-head,
+    html[data-theme="dark"] .cop-ws-body,
+    html[data-theme="dark"] .cop-model-menu,
+    html[data-theme="dark"] .cop-composer,
+    html[data-theme="dark"] .cop-att-card,
+    html[data-theme="dark"] .cop-spot-card,
+    html[data-theme="dark"] .cop-email-preview {
+      background: var(--rui-surface, #0c0c10) !important;
+      border-color: var(--rui-border, #22222c) !important;
+      color: var(--rui-text, #f4f4f6) !important;
+    }
+    html[data-theme="dark"] .cop-nav-row,
+    html[data-theme="dark"] .cop-chat-item,
+    html[data-theme="dark"] .cop-side-uname,
+    html[data-theme="dark"] .cop-model-opt-title,
+    html[data-theme="dark"] .cop-model-btn {
+      color: var(--rui-text, #f4f4f6) !important;
+    }
+    html[data-theme="dark"] .cop-side-urole,
+    html[data-theme="dark"] .cop-model-opt-desc,
+    html[data-theme="dark"] .cop-nav-row .gi {
+      color: var(--rui-text-muted, #8a8a98) !important;
+    }
+    html[data-theme="dark"] .cop-nav-row:hover,
+    html[data-theme="dark"] .cop-chat-item:hover,
+    html[data-theme="dark"] .cop-side-user:hover,
+    html[data-theme="dark"] .cop-model-opt:hover,
+    html[data-theme="dark"] .cop-global-search-btn:hover,
+    html[data-theme="dark"] .cop-comp-toggle:hover {
+      background: var(--rui-surface-hover, #1b1b22) !important;
+      color: var(--rui-text, #f4f4f6) !important;
+    }
+    html[data-theme="dark"] .cop-nav-row.active,
+    html[data-theme="dark"] .cop-chat-item.active,
+    html[data-theme="dark"] .cop-model-opt.active {
+      background: var(--rui-primary-soft, rgba(59,130,246,0.14)) !important;
+      color: var(--rui-primary-hover, #60a5fa) !important;
+    }
+    html[data-theme="dark"] .cop-model-btn,
+    html[data-theme="dark"] .cop-comp-toggle,
+    html[data-theme="dark"] .cop-global-search-btn,
+    html[data-theme="dark"] .cop-search-wrap input,
+    html[data-theme="dark"] .cop-model-opt-slug,
+    html[data-theme="dark"] .cop-spot-badge,
+    html[data-theme="dark"] .cop-spot-foot,
+    html[data-theme="dark"] .cop-email-preview-meta,
+    html[data-theme="dark"] .cop-msg-ava {
+      background: var(--rui-surface-subtle, #141419) !important;
+      border-color: var(--rui-border, #22222c) !important;
+      color: var(--rui-text-secondary, #c2c2cc) !important;
+    }
+    html[data-theme="dark"] .cop-msg.assistant .cop-bubble,
+    html[data-theme="dark"] .cop-bubble {
+      background: var(--rui-surface, #0c0c10) !important;
+      border-color: var(--rui-border, #22222c) !important;
+      color: var(--rui-text, #f4f4f6) !important;
+    }
+    html[data-theme="dark"] .cop-bubble code {
+      background: var(--rui-code-bg, #09090c) !important;
+      border-color: var(--rui-border, #22222c) !important;
+      color: var(--rui-text, #f4f4f6) !important;
+    }
+    html[data-theme="dark"] .cop-tbl-wrap-md {
+      background: var(--rui-surface, #0c0c10) !important;
+      border-color: var(--rui-border, #22222c) !important;
+    }
+    html[data-theme="dark"] .cop-bubble tbody tr:nth-child(even) {
+      background: var(--rui-surface-subtle, #141419) !important;
+    }
+    html[data-theme="dark"] .cop-msg.assistant .cop-bubble pre {
+      background: var(--rui-code-bg, #09090c) !important;
+      border: 1px solid var(--rui-border, #22222c) !important;
+    }
+    
   </style>
   <link rel="stylesheet" href="https://ui.rohan.run.place/run-ui-loader.css?v=20261219">
   <script src="https://ui.rohan.run.place/run-ui-loader.js?v=20261219" defer></script>
