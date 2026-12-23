@@ -1127,6 +1127,7 @@ def start_background_run(
         cb_key = f"{user['user']}:{sid}"
         with CB_LOCK:
             failures = CB_FAILURES.get(cb_key, 0)
+            # Use fallback model if we've had 3+ consecutive failures (including current run if it would be the 3rd)
             use_fallback = failures >= CB_THRESHOLD
             eff_model = CB_FALLBACK_MODEL if use_fallback else model
 
@@ -1152,8 +1153,25 @@ def start_background_run(
                 new_failures = CB_FAILURES[cb_key]
             
             # If we just hit the threshold, log the circuit-breaker activation
-            if new_failures == CB_THRESHOLD:
-                record_audit(user, "CIRCUIT_BREAKER", f"Switched to fallback model {CB_FALLBACK_MODEL} after {CB_THRESHOLD} consecutive failures", status="warning", session_id=sid)
+            if new_failures >= CB_THRESHOLD:
+                record_audit(user, "CIRCUIT_BREAKER", f"Switched to fallback model {CB_FALLBACK_MODEL} after {new_failures} consecutive failures", status="warning", session_id=sid)
+                # Retry once with fallback model if this was the 3rd failure
+                if new_failures == CB_THRESHOLD and eff_model != CB_FALLBACK_MODEL:
+                    try:
+                        out = run_copilot_turn(user, sid, msg_text, CB_FALLBACK_MODEL, context_hint=eff_ctx.strip(), emit=push_ev, edit_message_id=edit_mid, attachments=attachments)
+                        with CB_LOCK:
+                            if cb_key in CB_FAILURES:
+                                del CB_FAILURES[cb_key]
+                        with run_obj["cond"]:
+                            run_obj["events"].append(("done", out))
+                            run_obj["done"] = True
+                            run_obj["status"] = "done"
+                            run_obj["updated_at"] = time.time()
+                            run_obj["cond"].notify_all()
+                        return
+                    except Exception as retry_exc:
+                        # Fallback also failed, log and fall through to error
+                        record_audit(user, "CIRCUIT_BREAKER_FALLBACK_FAILED", f"Fallback model {CB_FALLBACK_MODEL} also failed: {retry_exc}", status="error", session_id=sid)
             
             with run_obj["cond"]:
                 run_obj["events"].append(("error", {"error": str(exc)}))
