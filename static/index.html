@@ -10,9 +10,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20,400,0,0" />
-  <link rel="stylesheet" href="https://ui.rohan.run.place/run-ui.css?v=20261221_global" />
+  <link rel="stylesheet" href="https://ui.rohan.run.place/run-ui.css?v=20261223_fix" />
   <script>(function(){try{var c=document.cookie,s=c.indexOf("rui_theme=dark")!==-1?"dark":c.indexOf("rui_theme=light")!==-1?"light":localStorage.getItem("rui-theme"),t=(s==="dark"||s==="light")?s:(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <script src="https://ui.rohan.run.place/run-ui.js?v=20261221_global" defer></script>
+  <script src="https://ui.rohan.run.place/run-ui.js?v=20261223_fix" defer></script>
   <script src="mermaid.min.js" defer></script>
   <style>
     :root {
@@ -1451,9 +1451,135 @@
       border: 1px solid var(--rui-border, #22222c) !important;
     }
     
+
+    /* Matte Black Fix v3 — complete MyAI drawer & full-view theme parity */
+    html[data-theme="dark"],
+    html[data-theme="dark"] body,
+    html[data-theme="dark"] .cop-app,
+    html[data-theme="dark"] .cop-center,
+    html[data-theme="dark"] .cop-view,
+    html[data-theme="dark"] .cop-chat-stage,
+    html[data-theme="dark"] .cop-scroll {
+      background: var(--rui-bg, #050507) !important;
+      color: var(--rui-text, #f4f4f6) !important;
+    }
+    html[data-theme="dark"] .cop-chat-stage:not(.is-empty) .cop-composer-wrap {
+      background: linear-gradient(to top, var(--rui-bg, #050507) 78%, transparent) !important;
+    }
+    html[data-theme="dark"] .cop-empty-heading h2 {
+      color: var(--rui-text, #f4f4f6) !important;
+    }
+    html[data-theme="dark"] .cop-empty-sub {
+      color: var(--rui-text-muted, #8a8a98) !important;
+    }
+    html[data-theme="dark"] .cop-pill-btn,
+    html[data-theme="dark"] .cop-chip {
+      background: var(--rui-surface-subtle, #141419) !important;
+      border-color: var(--rui-border, #262632) !important;
+      color: var(--rui-text-secondary, #d4d4dc) !important;
+      box-shadow: none !important;
+    }
+    html[data-theme="dark"] .cop-pill-btn:hover,
+    html[data-theme="dark"] .cop-chip:hover {
+      background: var(--rui-surface-hover, #1d1d26) !important;
+      border-color: var(--rui-primary, #3b82f6) !important;
+      color: #93c5fd !important;
+    }
+    html[data-theme="dark"] .cop-comp-plus {
+      background: var(--rui-surface-subtle, #141419) !important;
+      border: 1px solid var(--rui-border, #2a2a36) !important;
+      color: var(--rui-text, #f4f4f6) !important;
+    }
+    html[data-theme="dark"] .cop-comp-plus:hover {
+      background: var(--rui-surface-hover, #20202b) !important;
+      border-color: var(--rui-primary, #3b82f6) !important;
+      color: #93c5fd !important;
+    }
+    html[data-theme="dark"] .cop-icon-btn {
+      color: var(--rui-text-secondary, #a1a1aa) !important;
+    }
+    html[data-theme="dark"] .cop-icon-btn:hover {
+      background: var(--rui-surface-subtle, #141419) !important;
+      color: var(--rui-text, #f4f4f6) !important;
+    }
+    html[data-theme="dark"] .cop-brand,
+    html[data-theme="dark"] .cop-model-sel {
+      color: var(--rui-text, #f4f4f6) !important;
+    }
+    html[data-theme="dark"] .cop-model-sel:hover,
+    html[data-theme="dark"] .cop-model-btn:hover {
+      background: var(--rui-surface-subtle, #141419) !important;
+      border-color: var(--rui-border-hover, #343444) !important;
+    }
+    html[data-theme="dark"] .cop-composer {
+      background: var(--rui-surface, #0c0c10) !important;
+      border-color: var(--rui-border, #242430) !important;
+      box-shadow: 0 8px 28px rgba(0,0,0,0.45) !important;
+    }
+    html[data-theme="dark"] .cop-composer:focus-within {
+      border-color: var(--rui-primary, #3b82f6) !important;
+      box-shadow: 0 0 0 2px rgba(59,130,246,0.22), 0 8px 28px rgba(0,0,0,0.5) !important;
+    }
+    html[data-theme="dark"] .cop-composer textarea {
+      background: transparent !important;
+      color: var(--rui-text, #f4f4f6) !important;
+    }
+    html[data-theme="dark"] .cop-composer textarea::placeholder {
+      color: var(--rui-text-subtle, #71717a) !important;
+    }
+    html[data-theme="dark"] .cop-spot-modal,
+    html[data-theme="dark"] .cop-spot-input-row,
+    html[data-theme="dark"] .cop-spot-body,
+    html[data-theme="dark"] .cop-panel,
+    html[data-theme="dark"] .cop-ws-suggest,
+    html[data-theme="dark"] .cop-ws-search-box {
+      background: var(--rui-surface, #0c0c10) !important;
+      border-color: var(--rui-border, #22222c) !important;
+      color: var(--rui-text, #f4f4f6) !important;
+    }
+    html[data-theme="dark"] .cop-spot-tabs {
+      background: var(--rui-surface-subtle, #141419) !important;
+      border-color: var(--rui-border, #22222c) !important;
+    }
+    html[data-theme="dark"] .cop-spot-tab { color: var(--rui-text-secondary, #a1a1aa) !important; }
+    html[data-theme="dark"] .cop-spot-tab:hover { background: var(--rui-surface-hover, #1f1f2a) !important; color: var(--rui-text, #f4f4f6) !important; }
+    html[data-theme="dark"] .cop-spot-tab.active { background: var(--rui-primary, #3b82f6) !important; color: #fff !important; }
+    html[data-theme="dark"] .cop-spot-input-row input,
+    html[data-theme="dark"] .cop-ws-search-box input { color: var(--rui-text, #f4f4f6) !important; }
+    html[data-theme="dark"] .cop-spot-kbd {
+      background: var(--rui-code-bg, #09090c) !important;
+      border-color: var(--rui-border, #22222c) !important;
+      color: var(--rui-text-muted, #8a8a98) !important;
+    }
+    html[data-theme="dark"] .cop-spot-ai-banner {
+      background: linear-gradient(135deg, rgba(59,130,246,0.14), rgba(139,92,246,0.14)) !important;
+      border-color: rgba(59,130,246,0.35) !important;
+    }
+    html[data-theme="dark"] .cop-msg.user .cop-bubble {
+      background: #1d4ed8 !important;
+      border-color: #2563eb !important;
+      color: #ffffff !important;
+    }
+    html[data-theme="dark"] .cop-att-name { color: var(--rui-text, #f4f4f6) !important; }
+    html[data-theme="dark"] .cop-att-sub { color: var(--rui-text-muted, #8a8a98) !important; }
+    html[data-theme="dark"] .cop-att-ico {
+      background: var(--rui-surface-subtle, #141419) !important;
+      border-color: var(--rui-border, #22222c) !important;
+    }
+    html[data-theme="dark"] .cop-recents-hdr { color: var(--rui-text-subtle, #71717a) !important; }
+    html[data-theme="dark"] .cop-side-foot { border-top-color: var(--rui-border, #1f1f29) !important; }
+    html[data-theme="dark"] .cop-side-user img { border-color: var(--rui-border-hover, #343444) !important; }
+    html[data-theme="dark"] .cop-resizer-v::after,
+    html[data-theme="dark"] .cop-resizer-h::after { background: #2c2c38 !important; }
+    html[data-theme="dark"] .cop-side-backdrop { background: rgba(0,0,0,0.55) !important; }
+    html[data-theme="dark"] .cop-send-circle {
+      background: var(--rui-primary, #3b82f6) !important;
+      color: #ffffff !important;
+    }
+    html[data-theme="dark"] .cop-send-circle:hover:not(:disabled) {
+      background: #2563eb !important;
+    }
   </style>
-  <link rel="stylesheet" href="https://ui.rohan.run.place/run-ui-loader.css?v=20261219">
-  <script src="https://ui.rohan.run.place/run-ui-loader.js?v=20261219" defer></script>
 </head>
 <body>
   <div class="cop-app">
