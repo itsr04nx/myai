@@ -719,7 +719,7 @@ class BrowserDaemon:
             st["swarm_ok"] = ok
             return st
 
-        if op == "goto":
+        if op in ("goto", "open"):
             url = str(req.get("url") or "").strip()
             if not url:
                 raise RuntimeError("URL is required")
@@ -759,6 +759,8 @@ class BrowserDaemon:
                 if not isinstance(step, dict):
                     continue
                 s_op = str(step.get("op") or "").strip().lower()
+                if s_op == "open":
+                    s_op = "goto"
                 if s_op == "wait":
                     ms = max(50, min(5000, int(step.get("ms", 400) or 400)))
                     self.page.wait_for_timeout(ms)

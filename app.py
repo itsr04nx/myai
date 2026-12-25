@@ -4113,7 +4113,7 @@ def build_tools_for_user(user: Dict[str, Any], settings: Dict[str, Any]) -> Tupl
     add_tool("browser", "browser_batch", "Execute multiple browser steps in ONE fast call (open, wait, click, fill, press, scroll) and return the final page snapshot.", {
         "type": "object",
         "properties": {
-            "steps": {"type": "array", "items": {"type": "object"}, "description": "List of step dicts, each with op (open|wait|click|fill|press|scroll) and params"},
+            "steps": {"type": "array", "items": {"type": "object"}, "description": "List of step dicts, each with op (goto|wait|click|fill|press|scroll) and params"},
             "include_snapshot": {"type": "boolean", "default": True},
         },
         "required": ["steps"],
