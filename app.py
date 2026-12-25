@@ -6612,7 +6612,7 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
     # (wall-clock safety limit, step cap exhausted, repeated tool failures, etc.).
     if not (final_answer or "").strip():
         if not stopped_reason:
-            stopped_reason = f"tool loop exhausted ({loop_hi} steps)"
+            stopped_reason = f"tool loop exhausted ({steps_used} steps)"
         if emit:
             emit("status", {"text": "Run cut short — composing partial summary…"})
         final_answer = _partial_turn(stopped_reason)
