@@ -4074,6 +4074,43 @@ def build_tools_for_user(user: Dict[str, Any], settings: Dict[str, Any]) -> Tupl
         "properties": {"event_id": {"type": "integer"}},
         "required": ["event_id"],
     })
+    add_tool("repos", "sg_search", "Sourcegraph-style indexed code search across ALL 15 firm repos. Supports repo:, -repo:, file:, lang:, type:code|symbol|file|diff, case:yes, and /regex/.", {
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "description": "e.g. 'repo:ai-gateway /api/avatar' or 'lang:python callerAvatarImg'"},
+            "limit": {"type": "integer", "default": 40},
+        },
+        "required": ["query"],
+    })
+    add_tool("repos", "sg_find_symbols", "Search AST/parsed symbol definitions across all 15 firm repos (functions, classes, methods, constants, nginx routes/server_name, CSS vars, Markdown headings).", {
+        "type": "object",
+        "properties": {
+            "query": {"type": "string", "default": ""},
+            "repo": {"type": "string", "default": ""},
+            "kind": {"type": "string", "default": ""},
+            "limit": {"type": "integer", "default": 40},
+        },
+    })
+    add_tool("repos", "sg_find_references", "Cross-repo find-all-references for any symbol, identifier, route, or env var name (definitions + call/usage sites grouped by repo).", {
+        "type": "object",
+        "properties": {
+            "symbol": {"type": "string"},
+            "repo": {"type": "string", "default": ""},
+            "limit": {"type": "integer", "default": 60},
+        },
+        "required": ["symbol"],
+    })
+    add_tool("repos", "sg_correlate", "ONE-SHOT Sourcegraph cross-repo correlation: pass any repo ID, symbol, URL/domain, /api/ endpoint, port, systemd unit, or env var name to get definitions, references across all repos, linked endpoints/ports/services/env vars, coupled repos, related a1-brain docs, and recent commits.", {
+        "type": "object",
+        "properties": {
+            "target": {"type": "string", "description": "e.g. 'ai-gateway', 'callerAvatarImg', '/api/avatar', ':4000'"},
+        },
+        "required": ["target"],
+    })
+    add_tool("repos", "sg_dependency_graph", "Return the firm-wide cross-repo dependency & coupling graph built from shared domains, ports, API endpoints, containers, and systemd units.", {
+        "type": "object",
+        "properties": {},
+    })
     add_tool("audit", "audit_query", "Admins only: query MyAI audit_logs with compact filters (actor, action, status, query, since_hours, limit).", {
         "type": "object",
         "properties": {
@@ -5077,6 +5114,25 @@ def execute_tool(
         except Exception:
             pass
         res = d_ev
+    elif tool_name == "sg_search":
+        qp = urllib.parse.urlencode({"q": args.get("query", ""), "limit": int(args.get("limit") or 40)})
+        with urllib.request.urlopen(f"http://127.0.0.1:17178/api/intel/search?{qp}", timeout=10) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    elif tool_name == "sg_find_symbols":
+        qp = urllib.parse.urlencode({k: v for k, v in {"q": args.get("query", ""), "repo": args.get("repo", ""), "kind": args.get("kind", ""), "limit": int(args.get("limit") or 40)}.items() if v not in ("", None)})
+        with urllib.request.urlopen(f"http://127.0.0.1:17178/api/intel/symbols?{qp}", timeout=10) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    elif tool_name == "sg_find_references":
+        qp = urllib.parse.urlencode({k: v for k, v in {"symbol": args.get("symbol", ""), "repo": args.get("repo", ""), "limit": int(args.get("limit") or 60)}.items() if v not in ("", None)})
+        with urllib.request.urlopen(f"http://127.0.0.1:17178/api/intel/refs?{qp}", timeout=10) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    elif tool_name == "sg_correlate":
+        qp = urllib.parse.urlencode({"target": args.get("target", "")})
+        with urllib.request.urlopen(f"http://127.0.0.1:17178/api/intel/correlate?{qp}", timeout=12) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    elif tool_name == "sg_dependency_graph":
+        with urllib.request.urlopen("http://127.0.0.1:17178/api/intel/graph", timeout=10) as r:
+            res = json.loads(r.read().decode("utf-8"))
     elif tool_name == "browser_batch":
         res = browser_rpc(user["user"], "batch", {"steps": args.get("steps") or [], "include_snapshot": bool(args.get("include_snapshot", True))}, from_agent=True)
     elif tool_name == "aigw_overview":
@@ -5407,6 +5463,11 @@ def _friendly_tool_label(name: str, args: Dict[str, Any]) -> str:
         "repo_list_tags": f"Listing tags in {args.get('repo_id', '')}",
         "repo_actions_runs": "Checking Repo Actions / Doc Sync runs",
         "repo_get_action_run": f"Reading Repo Action run #{args.get('event_id', '')}",
+        "sg_search": f"Sourcegraph search: {args.get('query', '')[:45]}",
+        "sg_find_symbols": f"Finding symbols: {args.get('query', '')[:40]}",
+        "sg_find_references": f"Finding cross-repo refs for {args.get('symbol', '')[:40]}",
+        "sg_correlate": f"Correlating {args.get('target', '')[:40]} across repos",
+        "sg_dependency_graph": "Loading firm cross-repo dependency graph",
         "browser_batch": "Running batched browser actions",
         "aigw_overview": "Checking AI Gateway KPIs & health",
         "aigw_models": "Listing AI Gateway models & routes",
@@ -6028,7 +6089,7 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
         "- After every tool result, briefly synthesize what it means for the task and take the next step.\n"
         "- Do not repeat an identical tool call with the same arguments — reuse the result already in context. If a result says it was truncated, refine the call (filters/limit/narrower path) rather than repeating it identically.\n"
         "- For multi-step work, call `update_plan` once early with <=5 concise steps, then update it as steps finish.\n"
-        "- Prefer batch/granular tools: `workspace_search_files` / `workspace_grep` / line-sliced `workspace_read_file`; `mail_list_messages` with `sender`/`since_days`/`unread_only` + `mail_read_messages`; `directory_search_people` before guessing email addresses; `paperclip_list_issues` filters + `paperclip_get_issue`; `db_overview` / `db_list_objects` / `db_browse_table`; `monitoring_status_summary` / `monitoring_alarms`; `alerts_list`; `incidents_list` + `incidents_get`; `repos_list` / `repo_overview` / `repo_list_files` / `repo_search` / sliced `repo_read_file` / `repo_blame` / `repo_file_history` / `repo_recent_commits` / `repo_search_commits` / `repo_get_commit` (always use for `/repo/<id>/commit/<sha>` URLs!) / `repo_compare_commits` / `repo_list_branches` / `repo_list_tags` / `repo_actions_runs` / `repo_get_action_run`; `docs_search` + sliced `docs_read`; `web_search` (`need_content=false`) + focused `web_fetch` (`query`/`max_chars`/`offset`); `jobs_list_status` with `query`/`only_problems`.\n"
+        "- Prefer batch/granular tools: `workspace_search_files` / `workspace_grep` / line-sliced `workspace_read_file`; `mail_list_messages` with `sender`/`since_days`/`unread_only` + `mail_read_messages`; `directory_search_people` before guessing email addresses; `paperclip_list_issues` filters + `paperclip_get_issue`; `db_overview` / `db_list_objects` / `db_browse_table`; `monitoring_status_summary` / `monitoring_alarms`; `alerts_list`; `incidents_list` + `incidents_get`; `repos_list` / `repo_overview` / `repo_list_files` / `repo_search` / sliced `repo_read_file` / `repo_blame` / `repo_file_history` / `repo_recent_commits` / `repo_search_commits` / `repo_get_commit` (always use for `/repo/<id>/commit/<sha>` URLs!) / `repo_compare_commits` / `repo_list_branches` / `repo_list_tags` / `repo_actions_runs` / `repo_get_action_run`; **cross-repo Sourcegraph:** `sg_correlate` (use FIRST to trace symbols/endpoints/ports/repos across all 15 codebases in one call!), `sg_search` (`repo:`, `lang:`, `type:symbol|file|diff`, `/regex/`), `sg_find_symbols`, `sg_find_references`, `sg_dependency_graph`; `docs_search` + sliced `docs_read`; `web_search` (`need_content=false`) + focused `web_fetch` (`query`/`max_chars`/`offset`); `jobs_list_status` with `query`/`only_problems`.\n"
         "- Tool results are intentionally compact and may be truncated to stay fast. Use additional filtered calls only when you need more detail.\n"
         "- Effort budget: simple lookup 1-3 tool calls; typical task 3-6; complex analysis up to 10 (hard cap 12 steps). Tie off with your best complete answer from the evidence gathered before the cap.\n"
         + (f"\nUser Custom Instructions:\n{settings['custom_instructions']}\n" if settings.get("custom_instructions") else "")

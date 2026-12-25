@@ -3151,77 +3151,106 @@
 
       let currentResp = resp;
       let runId = '';
+      let sessId = (typeof ACTIVE_CHAT !== 'undefined' && ACTIVE_CHAT) ? ACTIVE_CHAT : '';
       let evCount = 0;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const reader = currentResp.body.getReader();
-        const decoder = new TextDecoder();
-        let buf = '', finalPayload = null;
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buf += decoder.decode(value, { stream: true });
-          const frames = buf.split('\n\n');
-          buf = frames.pop() || '';
-          for (const frame of frames) {
-            let ev = 'message', dataStr = '';
-            for (const line of frame.split('\n')) {
-              if (line.startsWith('event:')) ev = line.slice(6).trim();
-              else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
-            }
-            if (!dataStr) continue;
-            const data = JSON.parse(dataStr);
-            if (ev === 'run') {
-              if (data.run_id) runId = data.run_id;
-              if (data.session_id) setActiveChatLocation(data.session_id);
-              continue;
-            }
-            evCount += 1;
-            if (ev === 'session') {
-              if (data.session_id) setActiveChatLocation(data.session_id);
-            } else if (ev === 'status') {
-              liveStatusWrap.innerHTML = `<div class="cld-thinking-pill"><span class="cld-state-ico running" style="width:14px;height:14px"></span><span class="cld-shimmer-txt">${esc(data.text || 'Thinking…')}</span></div>`;
-            } else if (ev === 'tool_start') {
-              if (!liveTrace.some(x => x.id === data.id)) {
-                liveTrace.push({ ...data, status: 'running' });
+      const MAX_ATTEMPTS = 5;
+      for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+        let finalPayload = null;
+        try {
+          const reader = currentResp.body.getReader();
+          const decoder = new TextDecoder();
+          let buf = '';
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += decoder.decode(value, { stream: true });
+            const frames = buf.split('\n\n');
+            buf = frames.pop() || '';
+            for (const frame of frames) {
+              let ev = 'message', dataStr = '';
+              for (const line of frame.split('\n')) {
+                if (line.startsWith('event:')) ev = line.slice(6).trim();
+                else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
+              }
+              if (!dataStr) continue;
+              const data = JSON.parse(dataStr);
+              if (ev === 'run') {
+                if (data.run_id) runId = data.run_id;
+                if (data.session_id) { sessId = data.session_id; setActiveChatLocation(data.session_id); }
+                continue;
+              }
+              evCount += 1;
+              if (ev === 'session') {
+                if (data.session_id) { sessId = data.session_id; setActiveChatLocation(data.session_id); }
+              } else if (ev === 'status') {
+                liveStatusWrap.innerHTML = `<div class="cld-thinking-pill"><span class="cld-state-ico running" style="width:14px;height:14px"></span><span class="cld-shimmer-txt">${esc(data.text || 'Thinking…')}</span></div>`;
+              } else if (ev === 'tool_start') {
+                if (!liveTrace.some(x => x.id === data.id)) {
+                  liveTrace.push({ ...data, status: 'running' });
+                  updateLiveTools();
+                  if (data.name === 'workspace_exec') onAiTermStart(data);
+                  if (data.name && data.name.startsWith('browser_')) onAiBrowserStart(data);
+                }
+              } else if (ev === 'tool_end') {
+                const idx = liveTrace.findIndex(x => x.id === data.id);
+                if (idx !== -1) liveTrace[idx] = data; else liveTrace.push(data);
                 updateLiveTools();
-                if (data.name === 'workspace_exec') onAiTermStart(data);
-                if (data.name && data.name.startsWith('browser_')) onAiBrowserStart(data);
+                if (!seenEnds.has(data.id)) {
+                  seenEnds.add(data.id);
+                  if (data.name === 'workspace_exec') onAiTermEnd(data);
+                  if (data.name && data.name.startsWith('browser_')) onAiBrowserEnd(data);
+                  if (data.name === 'workspace_write_file' && document.getElementById('wsDrawer').classList.contains('open')) loadWsFiles(WS_CUR_PATH);
+                }
+              } else if (ev === 'done') {
+                finalPayload = data;
+              } else if (ev === 'error') {
+                const appErr = new Error(data.error || 'MyAI error');
+                appErr.__isAppError = true;
+                throw appErr;
               }
-            } else if (ev === 'tool_end') {
-              const idx = liveTrace.findIndex(x => x.id === data.id);
-              if (idx !== -1) liveTrace[idx] = data; else liveTrace.push(data);
-              updateLiveTools();
-              if (!seenEnds.has(data.id)) {
-                seenEnds.add(data.id);
-                if (data.name === 'workspace_exec') onAiTermEnd(data);
-                if (data.name && data.name.startsWith('browser_')) onAiBrowserEnd(data);
-                if (data.name === 'workspace_write_file' && document.getElementById('wsDrawer').classList.contains('open')) loadWsFiles(WS_CUR_PATH);
-              }
-            } else if (ev === 'done') {
-              finalPayload = data;
-            } else if (ev === 'error') {
-              throw new Error(data.error || 'MyAI error');
             }
           }
+        } catch (err) {
+          if (err && err.__isAppError) throw err;
+          // Network/HTTP2 stream reset (e.g. Firefox "Error in input stream" on tab switch) -> fall through to reconnect!
         }
         if (finalPayload) return finalPayload;
-        // Stream ended without a terminal `done` event (proxy/network drop).
-        // Reconnect once to the active background run and resume after the last event we saw.
-        if (attempt === 0 && runId) {
-          liveStatusWrap.innerHTML = `<div class="cld-thinking-pill"><span class="cld-state-ico running" style="width:14px;height:14px"></span><span class="cld-shimmer-txt">Connection dropped — reconnecting to finish the response…</span></div>`;
-          let r;
+        if (runId && attempt < MAX_ATTEMPTS - 1) {
+          const delayMs = [400, 900, 1600, 2500][attempt] || 2500;
+          liveStatusWrap.innerHTML = `<div class="cld-thinking-pill"><span class="cld-state-ico running" style="width:14px;height:14px"></span><span class="cld-shimmer-txt">Reconnecting to finish the response (${attempt + 1}/${MAX_ATTEMPTS - 1})…</span></div>`;
+          await new Promise(res => setTimeout(res, delayMs));
           try {
-            r = await fetch('api/runs/' + encodeURIComponent(runId) + '/stream?after=' + evCount);
-          } catch (e) {
-            throw new Error('Connection lost while the assistant was working, and reconnect failed: ' + e.message);
+            const r = await fetch('api/runs/' + encodeURIComponent(runId) + '/stream?after=' + evCount, { cache: 'no-store' });
+            if (r.ok) {
+              currentResp = r;
+              continue;
+            }
+            if (r.status === 404) break;
+          } catch (_) {
+            continue;
           }
-          if (!r.ok) throw new Error(`Connection lost and could not resume the run (HTTP ${r.status})`);
-          currentResp = r;
-          continue;
         }
-        throw new Error('The response stream ended before completion. Please retry or type "continue".');
+        break;
       }
-      throw new Error('The response stream ended before completion. Please retry or type "continue".');
+      // Last-chance recovery: check if the background run finished and persisted the reply (or attach to active_run).
+      if (sessId) {
+        try {
+          const ch = await fetch('api/chats/' + encodeURIComponent(sessId), { cache: 'no-store' });
+          if (ch.ok) {
+            const cd = await ch.json();
+            if (cd.active_run && cd.active_run.run_id && cd.active_run.run_id !== runId) {
+              const rr = await fetch('api/runs/' + encodeURIComponent(cd.active_run.run_id) + '/stream?after=0', { cache: 'no-store' });
+              if (rr.ok) return await consumeSseResponse(rr, liveRow);
+            }
+            const msgs = Array.isArray(cd.messages) ? cd.messages : [];
+            const last = msgs[msgs.length - 1];
+            if (last && last.role === 'assistant' && last.status === 'done' && last.content) {
+              return { session_id: sessId, message: last };
+            }
+          }
+        } catch (_) {}
+      }
+      throw new Error('Connection lost before completion. Please refresh to check if the reply finished, or type "continue".');
     }
 
     function createLiveRow() {
