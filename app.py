@@ -4111,6 +4111,45 @@ def build_tools_for_user(user: Dict[str, Any], settings: Dict[str, Any]) -> Tupl
         "type": "object",
         "properties": {},
     })
+    add_tool("repos", "graphify_stats", "Graphify AST knowledge graph summary: nodes, edges, cross-repo edges, communities, repos, and version.", {"type": "object", "properties": {}})
+    add_tool("repos", "graphify_query", "Query the Graphify (graphifyy) Tree-sitter AST knowledge graph across ALL 15 firm repos using BFS/DFS traversal for fast, low-token architectural understanding.", {
+        "type": "object",
+        "properties": {
+            "question": {"type": "string", "description": "Function, file, repo, or concept"},
+            "mode": {"type": "string", "default": "bfs", "description": "bfs or dfs"},
+            "depth": {"type": "integer", "default": 2},
+            "limit": {"type": "integer", "default": 25},
+        },
+        "required": ["question"],
+    })
+    add_tool("repos", "graphify_explain", "Explain a Graphify node (symbol, file, repo hub, or cross-repo entity) and list its top connected neighbors and community.", {
+        "type": "object",
+        "properties": {"target": {"type": "string"}},
+        "required": ["target"],
+    })
+    add_tool("repos", "graphify_neighbors", "List direct callers, callees, imports, and cross-repo entity neighbors of a Graphify node.", {
+        "type": "object",
+        "properties": {"node": {"type": "string"}, "limit": {"type": "integer", "default": 25}},
+        "required": ["node"],
+    })
+    add_tool("repos", "graphify_shortest_path", "Find the shortest dependency/call/cross-repo path between ANY two nodes, symbols, files, endpoints, or repos in Graphify.", {
+        "type": "object",
+        "properties": {"source": {"type": "string"}, "target": {"type": "string"}, "directed": {"type": "boolean", "default": False}},
+        "required": ["source", "target"],
+    })
+    add_tool("repos", "graphify_affected", "Compute blast radius (affected nodes grouped by repo) if a function, file, endpoint, port, or repo changes.", {
+        "type": "object",
+        "properties": {"target": {"type": "string"}, "depth": {"type": "integer", "default": 3}},
+        "required": ["target"],
+    })
+    add_tool("repos", "graphify_god_nodes", "Return highest-degree architectural hub nodes ('god nodes') across all 15 firm codebases.", {
+        "type": "object",
+        "properties": {"limit": {"type": "integer", "default": 15}},
+    })
+    add_tool("repos", "graphify_communities", "List Graphify subsystem communities (clusters) or inspect all nodes in a specific community ID.", {
+        "type": "object",
+        "properties": {"community_id": {"type": "string", "default": ""}, "limit": {"type": "integer", "default": 25}},
+    })
     add_tool("audit", "audit_query", "Admins only: query MyAI audit_logs with compact filters (actor, action, status, query, since_hours, limit).", {
         "type": "object",
         "properties": {
@@ -5133,6 +5172,37 @@ def execute_tool(
     elif tool_name == "sg_dependency_graph":
         with urllib.request.urlopen("http://127.0.0.1:17178/api/intel/graph", timeout=10) as r:
             res = json.loads(r.read().decode("utf-8"))
+    elif tool_name == "graphify_stats":
+        with urllib.request.urlopen("http://127.0.0.1:17179/status", timeout=8) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    elif tool_name == "graphify_query":
+        qp = urllib.parse.urlencode({"q": args.get("question", ""), "mode": args.get("mode", "bfs"), "depth": int(args.get("depth") or 2), "limit": int(args.get("limit") or 25)})
+        with urllib.request.urlopen(f"http://127.0.0.1:17179/query?{qp}", timeout=12) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    elif tool_name == "graphify_explain":
+        qp = urllib.parse.urlencode({"target": args.get("target", "")})
+        with urllib.request.urlopen(f"http://127.0.0.1:17179/explain?{qp}", timeout=10) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    elif tool_name == "graphify_neighbors":
+        qp = urllib.parse.urlencode({"node": args.get("node", ""), "limit": int(args.get("limit") or 25)})
+        with urllib.request.urlopen(f"http://127.0.0.1:17179/neighbors?{qp}", timeout=10) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    elif tool_name == "graphify_shortest_path":
+        qp = urllib.parse.urlencode({"a": args.get("source", ""), "b": args.get("target", ""), "directed": str(bool(args.get("directed", False))).lower()})
+        with urllib.request.urlopen(f"http://127.0.0.1:17179/path?{qp}", timeout=10) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    elif tool_name == "graphify_affected":
+        qp = urllib.parse.urlencode({"target": args.get("target", ""), "depth": int(args.get("depth") or 3)})
+        with urllib.request.urlopen(f"http://127.0.0.1:17179/affected?{qp}", timeout=12) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    elif tool_name == "graphify_god_nodes":
+        qp = urllib.parse.urlencode({"limit": int(args.get("limit") or 15)})
+        with urllib.request.urlopen(f"http://127.0.0.1:17179/god_nodes?{qp}", timeout=10) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    elif tool_name == "graphify_communities":
+        qp = urllib.parse.urlencode({k: v for k, v in {"id": args.get("community_id", ""), "limit": int(args.get("limit") or 25)}.items() if v not in ("", None)})
+        with urllib.request.urlopen(f"http://127.0.0.1:17179/communities?{qp}", timeout=10) as r:
+            res = json.loads(r.read().decode("utf-8"))
     elif tool_name == "browser_batch":
         res = browser_rpc(user["user"], "batch", {"steps": args.get("steps") or [], "include_snapshot": bool(args.get("include_snapshot", True))}, from_agent=True)
     elif tool_name == "aigw_overview":
@@ -5468,6 +5538,14 @@ def _friendly_tool_label(name: str, args: Dict[str, Any]) -> str:
         "sg_find_references": f"Finding cross-repo refs for {args.get('symbol', '')[:40]}",
         "sg_correlate": f"Correlating {args.get('target', '')[:40]} across repos",
         "sg_dependency_graph": "Loading firm cross-repo dependency graph",
+        "graphify_stats": "Checking Graphify knowledge graph stats",
+        "graphify_query": f"Graphify {args.get('mode','bfs').upper()} query: {args.get('question','')[:38]}",
+        "graphify_explain": f"Explaining Graphify node: {args.get('target','')[:38]}",
+        "graphify_neighbors": f"Getting neighbors of {args.get('node','')[:38]}",
+        "graphify_shortest_path": f"Tracing path: {args.get('source','')[:18]} -> {args.get('target','')[:18]}",
+        "graphify_affected": f"Blast radius for {args.get('target','')[:38]}",
+        "graphify_god_nodes": "Listing Graphify architectural hubs",
+        "graphify_communities": "Inspecting Graphify subsystem communities",
         "browser_batch": "Running batched browser actions",
         "aigw_overview": "Checking AI Gateway KPIs & health",
         "aigw_models": "Listing AI Gateway models & routes",
@@ -6089,7 +6167,7 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
         "- After every tool result, briefly synthesize what it means for the task and take the next step.\n"
         "- Do not repeat an identical tool call with the same arguments — reuse the result already in context. If a result says it was truncated, refine the call (filters/limit/narrower path) rather than repeating it identically.\n"
         "- For multi-step work, call `update_plan` once early with <=5 concise steps, then update it as steps finish.\n"
-        "- Prefer batch/granular tools: `workspace_search_files` / `workspace_grep` / line-sliced `workspace_read_file`; `mail_list_messages` with `sender`/`since_days`/`unread_only` + `mail_read_messages`; `directory_search_people` before guessing email addresses; `paperclip_list_issues` filters + `paperclip_get_issue`; `db_overview` / `db_list_objects` / `db_browse_table`; `monitoring_status_summary` / `monitoring_alarms`; `alerts_list`; `incidents_list` + `incidents_get`; `repos_list` / `repo_overview` / `repo_list_files` / `repo_search` / sliced `repo_read_file` / `repo_blame` / `repo_file_history` / `repo_recent_commits` / `repo_search_commits` / `repo_get_commit` (always use for `/repo/<id>/commit/<sha>` URLs!) / `repo_compare_commits` / `repo_list_branches` / `repo_list_tags` / `repo_actions_runs` / `repo_get_action_run`; **cross-repo Sourcegraph:** `sg_correlate` (use FIRST to trace symbols/endpoints/ports/repos across all 15 codebases in one call!), `sg_search` (`repo:`, `lang:`, `type:symbol|file|diff`, `/regex/`), `sg_find_symbols`, `sg_find_references`, `sg_dependency_graph`; `docs_search` + sliced `docs_read`; `web_search` (`need_content=false`) + focused `web_fetch` (`query`/`max_chars`/`offset`); `jobs_list_status` with `query`/`only_problems`.\n"
+        "- Prefer batch/granular tools: `workspace_search_files` / `workspace_grep` / line-sliced `workspace_read_file`; `mail_list_messages` with `sender`/`since_days`/`unread_only` + `mail_read_messages`; `directory_search_people` before guessing email addresses; `paperclip_list_issues` filters + `paperclip_get_issue`; `db_overview` / `db_list_objects` / `db_browse_table`; `monitoring_status_summary` / `monitoring_alarms`; `alerts_list`; `incidents_list` + `incidents_get`; `repos_list` / `repo_overview` / `repo_list_files` / `repo_search` / sliced `repo_read_file` / `repo_blame` / `repo_file_history` / `repo_recent_commits` / `repo_search_commits` / `repo_get_commit` (always use for `/repo/<id>/commit/<sha>` URLs!) / `repo_compare_commits` / `repo_list_branches` / `repo_list_tags` / `repo_actions_runs` / `repo_get_action_run`; **cross-repo Sourcegraph:** `sg_correlate` (use FIRST to trace symbols/endpoints/ports/repos across all 15 codebases in one call!), `sg_search` (`repo:`, `lang:`, `type:symbol|file|diff`, `/regex/`), `sg_find_symbols`, `sg_find_references`, `sg_dependency_graph`; **Graphify AST knowledge graph:** `graphify_query`, `graphify_explain`, `graphify_neighbors`, `graphify_shortest_path`, `graphify_affected` (blast radius), `graphify_god_nodes`, `graphify_communities`, `graphify_stats`; `docs_search` + sliced `docs_read`; `web_search` (`need_content=false`) + focused `web_fetch` (`query`/`max_chars`/`offset`); `jobs_list_status` with `query`/`only_problems`.\n"
         "- Tool results are intentionally compact and may be truncated to stay fast. Use additional filtered calls only when you need more detail.\n"
         "- Effort budget: simple lookup 1-3 tool calls; typical task 3-6; complex analysis up to 10 (hard cap 12 steps). Tie off with your best complete answer from the evidence gathered before the cap.\n"
         + (f"\nUser Custom Instructions:\n{settings['custom_instructions']}\n" if settings.get("custom_instructions") else "")

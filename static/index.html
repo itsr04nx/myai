@@ -586,7 +586,7 @@
     .cop-bubble a { color: #2563eb; font-weight: 500; text-decoration: none; border-bottom: 1px solid rgba(37,99,235,0.28); transition: border-color 140ms ease; }
     .cop-bubble a:hover { border-bottom-color: #2563eb; }
     .cop-bubble hr.cop-hr { border: 0; height: 1px; background: linear-gradient(90deg, transparent, #cbd5e1, transparent); margin: .85rem 0; }
-    .cop-bubble pre { background: #0f172a; color: #e2e8f0; padding: 12px 14px; border-radius: 10px; overflow: auto; font-size: 12.5px; line-height: 1.55; margin: .6rem 0; }
+    .cop-bubble pre { background: #f6f8fa; color: #1f2328; border: 1px solid #d0d7de; padding: 12px 14px; border-radius: 10px; overflow: auto; font-size: 12.5px; line-height: 1.55; margin: .6rem 0; font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
     .cop-bubble code { background: #f1f5f9; color: #0f172a; padding: 1.5px 6px; border-radius: 5px; font-size: .86em; font-family: ui-monospace, SFMono-Regular, monospace; border: 1px solid #e2e8f0; }
     .cop-bubble pre code { background: none; padding: 0; color: inherit; border: 0; }
     .cop-tbl-wrap-md { overflow-x: auto; border: 1px solid #cbd5e1; border-radius: 10px; margin: .65rem 0; background: #fff; }
@@ -689,14 +689,14 @@
     .cop-pre-wrap { position: relative; margin: .55rem 0; }
     .cop-pre-wrap pre { margin: 0; padding: 12px 72px 12px 14px; }
     .cop-code-copy {
-      position: absolute; top: 6px; right: 8px; border: 1px solid rgba(255,255,255,0.16);
-      background: rgba(15,23,42,0.72); color: #cbd5e1; border-radius: 5px;
-      backdrop-filter: blur(4px); opacity: 0.78; transition: opacity 120ms ease, background 120ms ease;
+      position: absolute; top: 6px; right: 8px; border: 1px solid #d0d7de;
+      background: rgba(255,255,255,0.92); color: #475569; border-radius: 5px;
+      backdrop-filter: blur(4px); opacity: 0.85; transition: opacity 120ms ease, background 120ms ease, color 120ms ease, border-color 120ms ease;
       font: inherit; font-size: 10.5px; padding: 2px 7px; cursor: pointer;
       display: inline-flex; align-items: center; gap: 4px;
     }
     .cop-pre-wrap:hover .cop-code-copy { opacity: 1; }
-    .cop-code-copy:hover { background: rgba(255,255,255,0.18); color: #fff; }
+    .cop-code-copy:hover { background: #e2e8f0; color: #0f172a; border-color: #94a3b8; }
 
     .cop-msg-meta { font-size: 11px; color: #64748b; display: flex; gap: 9px; flex-wrap: wrap; align-items: center; }
 
@@ -1124,7 +1124,7 @@
     }
     .cop-ws-md-preview h1, .cop-ws-md-preview h2, .cop-ws-md-preview h3 { margin: 1rem 0 .45rem; font-size: 1.05rem; color: #0f172a; }
     .cop-ws-md-preview h1:first-child { margin-top: 0; font-size: 1.25rem; }
-    .cop-ws-md-preview pre { background: #0f172a; color: #e2e8f0; padding: 10px 12px; border-radius: 8px; overflow: auto; font-size: 12px; }
+    .cop-ws-md-preview pre { background: #f6f8fa; color: #1f2328; border: 1px solid #d0d7de; padding: 10px 12px; border-radius: 8px; overflow: auto; font-size: 12px; }
     .cop-ws-md-preview code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: .85em; font-family: ui-monospace, monospace; }
     .cop-ws-md-preview pre code { background: none; padding: 0; color: inherit; }
     .cop-ws-md-preview table { width: 100%; border-collapse: collapse; margin: .5rem 0; font-size: 12px; }
@@ -1764,6 +1764,53 @@
       border-color: #3b82f6 !important;
       color: #f4f4f6 !important;
     }
+
+    /* Explicit Light/Dark parity for code blocks, inline code, and Copy buttons */
+    html[data-theme="dark"] .cop-bubble pre,
+    html[data-theme="dark"] .cop-ws-md-preview pre {
+      background: #0b0e14 !important;
+      color: #e6edf3 !important;
+      border-color: #262c36 !important;
+    }
+    html[data-theme="dark"] .cop-bubble code,
+    html[data-theme="dark"] .cop-ws-md-preview code {
+      background: #1c212b !important;
+      color: #e6edf3 !important;
+      border-color: #30363d !important;
+    }
+    html[data-theme="dark"] .cop-bubble pre code,
+    html[data-theme="dark"] .cop-ws-md-preview pre code {
+      background: transparent !important;
+      border: 0 !important;
+      color: inherit !important;
+    }
+    html[data-theme="dark"] .cop-code-copy {
+      background: rgba(22, 27, 34, 0.9) !important;
+      color: #c9d1d9 !important;
+      border-color: #30363d !important;
+    }
+    html[data-theme="dark"] .cop-code-copy:hover {
+      background: #30363d !important;
+      color: #ffffff !important;
+      border-color: #484f58 !important;
+    }
+    html[data-theme="dark"] .cop-bubble .cop-tbl-wrap-md {
+      background: #0d1117 !important;
+      border-color: #30363d !important;
+    }
+    html[data-theme="dark"] .cop-bubble th {
+      background: #161b22 !important;
+      color: #e6edf3 !important;
+      border-color: #30363d !important;
+    }
+    html[data-theme="dark"] .cop-bubble td {
+      border-color: #21262d !important;
+    }
+    html[data-theme="dark"] .cop-bubble tbody tr:nth-child(even) { background: rgba(255,255,255,0.025) !important; }
+    html[data-theme="dark"] .cop-bubble tbody tr:hover { background: rgba(59,130,246,0.12) !important; }
+    html[data-theme="dark"] .cop-bubble a { color: #60a5fa !important; border-bottom-color: rgba(96,165,250,0.35) !important; }
+    html[data-theme="dark"] .cop-bubble li::marker { color: #60a5fa !important; }
+    html[data-theme="dark"] .cld-io-pre.dark { background: #0b0e14 !important; color: #e6edf3 !important; }
   </style>
 </head>
 <body>
