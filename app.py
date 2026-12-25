@@ -6169,7 +6169,7 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
         "- For multi-step work, call `update_plan` once early with <=5 concise steps, then update it as steps finish.\n"
         "- Prefer batch/granular tools: `workspace_search_files` / `workspace_grep` / line-sliced `workspace_read_file`; `mail_list_messages` with `sender`/`since_days`/`unread_only` + `mail_read_messages`; `directory_search_people` before guessing email addresses; `paperclip_list_issues` filters + `paperclip_get_issue`; `db_overview` / `db_list_objects` / `db_browse_table`; `monitoring_status_summary` / `monitoring_alarms`; `alerts_list`; `incidents_list` + `incidents_get`; `repos_list` / `repo_overview` / `repo_list_files` / `repo_search` / sliced `repo_read_file` / `repo_blame` / `repo_file_history` / `repo_recent_commits` / `repo_search_commits` / `repo_get_commit` (always use for `/repo/<id>/commit/<sha>` URLs!) / `repo_compare_commits` / `repo_list_branches` / `repo_list_tags` / `repo_actions_runs` / `repo_get_action_run`; **cross-repo Sourcegraph:** `sg_correlate` (use FIRST to trace symbols/endpoints/ports/repos across all 15 codebases in one call!), `sg_search` (`repo:`, `lang:`, `type:symbol|file|diff`, `/regex/`), `sg_find_symbols`, `sg_find_references`, `sg_dependency_graph`; **Graphify AST knowledge graph:** `graphify_query`, `graphify_explain`, `graphify_neighbors`, `graphify_shortest_path`, `graphify_affected` (blast radius), `graphify_god_nodes`, `graphify_communities`, `graphify_stats`; `docs_search` + sliced `docs_read`; `web_search` (`need_content=false`) + focused `web_fetch` (`query`/`max_chars`/`offset`); `jobs_list_status` with `query`/`only_problems`.\n"
         "- Tool results are intentionally compact and may be truncated to stay fast. Use additional filtered calls only when you need more detail.\n"
-        "- Effort budget: simple lookup 1-3 tool calls; typical task 3-6; complex analysis up to 10 (hard cap 12 steps). Tie off with your best complete answer from the evidence gathered before the cap.\n"
+        "- Take as many tool steps as needed to gather complete, verified evidence — avoid repeating identical calls and finish with a clear, well-cited answer.\n"
         + (f"\nUser Custom Instructions:\n{settings['custom_instructions']}\n" if settings.get("custom_instructions") else "")
         + (f"\nPage context hint: {context_hint}\n" if context_hint else "")
         + skill_block
@@ -6278,9 +6278,7 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
     # If a limit is tripped we make one final tools-disabled synthesis call,
     # then fall back to a deterministic tool-trace summary so the user always
     # gets a useful, honest answer instead of a dead end.
-    max_tool_steps = int(os.getenv("MYAI_MAX_TOOL_STEPS", "12") or "12")
-    if max_tool_steps <= 0:
-        max_tool_steps = 12
+    max_tool_steps = int(os.getenv("MYAI_MAX_TOOL_STEPS", "0") or "0")  # 0 = unlimited (governed by wall-clock safety net)
     turn_wallclock_max = float(os.getenv("MYAI_MAX_TURN_SECONDS", "600") or 0)
     tool_result_max_chars = int(os.getenv("MYAI_TOOL_RESULT_MAX_CHARS", "8000") or "8000")
 
@@ -6368,9 +6366,9 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
     empty_retries = 0
     consecutive_failure_steps = 0
     readonly_call_cache: set = set()
-    loop_hi = max(max_tool_steps, 16)
+    step_iter = range(max_tool_steps) if max_tool_steps > 0 else iter(range(10**6))
 
-    for step in range(loop_hi):
+    for step in step_iter:
         if turn_wallclock_max > 0 and (time.time() - t0) > turn_wallclock_max:
             stopped_reason = f"wall-clock safety limit of {turn_wallclock_max:.0f}s"
             break
