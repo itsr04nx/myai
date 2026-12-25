@@ -4850,8 +4850,8 @@ def execute_tool(
         mp = (meta_p.stdout or "").split("\x1f", 7)
         while len(mp) < 8:
             mp.append("")
-        ns_p = subprocess.run(["git", "-C", rp, "show", "--no-patch", "--name-status", rev], capture_output=True, text=True, timeout=6)
-        stat_p = subprocess.run(["git", "-C", rp, "show", "--no-patch", "--stat=100", rev], capture_output=True, text=True, timeout=6)
+        ns_p = subprocess.run(["git", "-C", rp, "diff-tree", "--no-commit-id", "--name-status", "-r", rev], capture_output=True, text=True, timeout=6)
+        stat_p = subprocess.run(["git", "-C", rp, "show", "--format=", "--stat=100", rev], capture_output=True, text=True, timeout=6)
         files_ch = []
         safe_paths = []
         for ln in (ns_p.stdout or "").splitlines():
