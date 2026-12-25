@@ -751,7 +751,7 @@ class BrowserDaemon:
             self._ensure_swarm_stopped()
 
         if op == "batch":
-            steps = params.get("steps") or []
+            steps = req.get("steps") or []
             if not isinstance(steps, list) or not steps:
                 raise RuntimeError("batch requires a non-empty `steps` list")
             results = []
@@ -766,16 +766,16 @@ class BrowserDaemon:
                     continue
                 if s_op in ("batch", "close"):
                     continue
-                s_params = dict(step)
-                s_params.pop("op", None)
+                s_req = dict(step)
+                s_req["op"] = s_op
                 try:
-                    sr = self._exec_op(s_op, s_params)
+                    sr = self.handle(s_req)
                     results.append({"step": st_i + 1, "op": s_op, "ok": True, "url": sr.get("url", ""), "title": sr.get("title", "")})
                 except Exception as exc:
                     results.append({"step": st_i + 1, "op": s_op, "ok": False, "error": str(exc)[:180]})
                     if step.get("stop_on_error", True):
                         break
-            snap = self._exec_op("snapshot", {}) if params.get("include_snapshot", True) else self._build_state()
+            snap = self.handle({"op": "snapshot"}) if req.get("include_snapshot", True) else self._state(include_shot=not self.cdp_active)
             snap["batch_results"] = results
             return snap
 
