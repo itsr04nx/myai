@@ -72,6 +72,9 @@ FIRM_REPOS: Dict[str, Dict[str, str]] = {
     "agent-driver": {"name": "agent-driver", "category": "AI", "node": "a1", "path": "/home/ubuntu/Workspace/browser/agent-driver"},
     "homelab-dns-utils": {"name": "homelab-dns-utils", "category": "Infra", "node": "a1 mirror", "path": "/var/lib/firm-repo-mirrors/homelab-dns-utils"},
     "firm-config-history": {"name": "firm-config-history", "category": "Infra", "node": "a1", "path": "/var/lib/firm-config-history"},
+    "firm-site": {"name": "firm-site", "category": "UI", "node": "a1", "path": "/home/ubuntu/Workspace/firm-site"},
+    "repo-explorer": {"name": "repo-explorer", "category": "UI", "node": "a1", "path": "/home/ubuntu/Workspace/repo-explorer"},
+    "firm-brand": {"name": "firm-brand", "category": "UI", "node": "a1", "path": "/home/ubuntu/Workspace/firm-brand"},
 }
 _SECRET_FILE_RE = re.compile(
     r"(?:^|/)(?:\.env(?:\.[^/]+)?|users\.yml|.*\.pem|.*\.key|.*\.p12|.*\.pfx|.*\.db|.*\.sqlite3?|id_(?:rsa|ed25519|ecdsa).*|secrets/.*|.*token.*|.*credential.*)$",
@@ -3437,7 +3440,7 @@ BUILTIN_PLUGINS = [
     {"id": "dba", "name": "Databases & Backups", "description": "Inspect DB catalog, overviews, schemas, browse tables, read-only SQL, and backups", "cap": "dba", "logo_url": "icons/db.svg"},
     {"id": "incidents", "name": "Incidents & Alerts", "description": "Query active/resolved incidents and alert ingests", "cap": "incidents", "logo_url": "icons/incidents.svg"},
     {"id": "monitoring", "name": "Live Monitoring", "description": "Query Uptime Kuma monitor health and active Netdata cluster alarms", "cap": "monitoring", "logo_url": "icons/metrics.svg"},
-    {"id": "repos", "name": "Firm Code Repositories", "description": "Read-only search, slice-read, and commit history across authorized firm repos", "cap": "repos", "logo_url": "icons/goto.svg"},
+    {"id": "repos", "name": "Firm Code Repositories", "description": "GitHub-MCP-style read-only access: browse trees, read/blame files, grep code, inspect commit diffs, compare refs, branches/tags, and live Repo Actions (Doc Sync)", "cap": "repos", "logo_url": "https://ui.rohan.run.place/brand/assets/repo/favicon-64.png"},
     {"id": "audit", "name": "MyAI Audit Logs", "description": "Admins only: filter and inspect MyAI tool/chat audit logs", "cap": "audit", "logo_url": "icons/firewall.svg"},
     {"id": "web_search", "name": "DeepSeek Web Search", "description": "Search the live web and slice-fetch pages using firm internal Search API", "cap": "web_search", "logo_url": "https://cdn.deepseek.com/site-icons/deepseek.com"},
 ]
@@ -3954,6 +3957,102 @@ def build_tools_for_user(user: Dict[str, Any], settings: Dict[str, Any]) -> Tupl
             "limit": {"type": "integer", "default": 15},
         },
         "required": ["repo_id"],
+    })
+    add_tool("repos", "repo_overview", "Get summary overview of an authorized firm repo: branch, HEAD commit, commit count, top contributors, and top-level entries.", {
+        "type": "object",
+        "properties": {"repo_id": {"type": "string"}},
+        "required": ["repo_id"],
+    })
+    add_tool("repos", "repo_status", "Inspect git working-tree status (branch, clean/dirty, modified/untracked files) for an authorized firm repo.", {
+        "type": "object",
+        "properties": {"repo_id": {"type": "string"}},
+        "required": ["repo_id"],
+    })
+    add_tool("repos", "repo_list_files", "List files and directories inside an authorized firm repository tree (git ls-tree). Secret files are flagged/hidden.", {
+        "type": "object",
+        "properties": {
+            "repo_id": {"type": "string"},
+            "path": {"type": "string", "default": ""},
+            "ref": {"type": "string", "default": "HEAD"},
+            "recursive": {"type": "boolean", "default": False},
+            "limit": {"type": "integer", "default": 120},
+        },
+        "required": ["repo_id"],
+    })
+    add_tool("repos", "repo_get_commit", "Inspect a single git commit by full/short SHA or ref: metadata, message, files changed (name-status), diffstat, and optional unified diff (secret files excluded). Use this whenever given a /repo/<id>/commit/<sha> URL.", {
+        "type": "object",
+        "properties": {
+            "repo_id": {"type": "string"},
+            "rev": {"type": "string", "description": "Commit SHA, branch, or ref (e.g. 940a9c6 or HEAD)"},
+            "include_patch": {"type": "boolean", "default": True},
+            "max_chars": {"type": "integer", "default": 8000},
+        },
+        "required": ["repo_id", "rev"],
+    })
+    add_tool("repos", "repo_compare_commits", "Compare two commits/refs (base..head): commit list, changed files, diffstat, and optional patch (secret files excluded).", {
+        "type": "object",
+        "properties": {
+            "repo_id": {"type": "string"},
+            "base": {"type": "string"},
+            "head": {"type": "string", "default": "HEAD"},
+            "include_patch": {"type": "boolean", "default": False},
+            "max_chars": {"type": "integer", "default": 8000},
+        },
+        "required": ["repo_id", "base"],
+    })
+    add_tool("repos", "repo_search_commits", "Search commit messages in an authorized firm repository using git log --grep.", {
+        "type": "object",
+        "properties": {
+            "repo_id": {"type": "string"},
+            "query": {"type": "string"},
+            "limit": {"type": "integer", "default": 20},
+        },
+        "required": ["repo_id", "query"],
+    })
+    add_tool("repos", "repo_file_history", "Show git commit history for a specific file path inside an authorized firm repository.", {
+        "type": "object",
+        "properties": {
+            "repo_id": {"type": "string"},
+            "path": {"type": "string"},
+            "limit": {"type": "integer", "default": 20},
+        },
+        "required": ["repo_id", "path"],
+    })
+    add_tool("repos", "repo_blame", "Show line-level git blame (commit SHA, author, date, line) for a sliced file range in an authorized firm repository (secret files blocked).", {
+        "type": "object",
+        "properties": {
+            "repo_id": {"type": "string"},
+            "path": {"type": "string"},
+            "start_line": {"type": "integer", "default": 1},
+            "end_line": {"type": "integer", "default": 120},
+        },
+        "required": ["repo_id", "path"],
+    })
+    add_tool("repos", "repo_list_branches", "List git branches with HEAD commit SHA, date, and subject for an authorized firm repository.", {
+        "type": "object",
+        "properties": {"repo_id": {"type": "string"}},
+        "required": ["repo_id"],
+    })
+    add_tool("repos", "repo_list_tags", "List git tags (newest first) for an authorized firm repository.", {
+        "type": "object",
+        "properties": {
+            "repo_id": {"type": "string"},
+            "limit": {"type": "integer", "default": 30},
+        },
+        "required": ["repo_id"],
+    })
+    add_tool("repos", "repo_actions_runs", "List live Repo Explorer Actions / firm-doc-hook Doc Sync runs (state, Paperclip ticket ID, email notification state, error).", {
+        "type": "object",
+        "properties": {
+            "repo_id": {"type": "string", "default": ""},
+            "status": {"type": "string", "default": "", "description": "Optional: pending, dispatched, skipped, error"},
+            "limit": {"type": "integer", "default": 20},
+        },
+    })
+    add_tool("repos", "repo_get_action_run", "Get full details for a single Repo Explorer Actions / firm-doc-hook run by event ID.", {
+        "type": "object",
+        "properties": {"event_id": {"type": "integer"}},
+        "required": ["event_id"],
     })
     add_tool("audit", "audit_query", "Admins only: query MyAI audit_logs with compact filters (actor, action, status, query, since_hours, limit).", {
         "type": "object",
@@ -4670,6 +4769,260 @@ def execute_tool(
             if len(p) == 4:
                 commits.append({"hash": p[0], "date": p[1][:19], "author": p[2], "subject": _clip_text(p[3], 140)})
         res = {"repo": rid, "count": len(commits), "commits": commits}
+    elif tool_name == "repo_overview":
+        rid = str(args.get("repo_id") or "").strip()
+        if rid not in FIRM_REPOS:
+            raise RuntimeError(f"Unknown repo_id '{rid}'")
+        cfg_r = FIRM_REPOS[rid]
+        rp = cfg_r["path"]
+        if not os.path.isdir(rp):
+            raise RuntimeError(f"Repo path unavailable for '{rid}'")
+        br = subprocess.run(["git", "-C", rp, "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True, timeout=4).stdout.strip()
+        head_s = subprocess.run(["git", "-C", rp, "log", "-n1", "--pretty=format:%h|%ai|%an|%s"], capture_output=True, text=True, timeout=4).stdout.strip()
+        cnt_s = subprocess.run(["git", "-C", rp, "rev-list", "--count", "HEAD"], capture_output=True, text=True, timeout=5).stdout.strip()
+        contribs = subprocess.run(["git", "-C", rp, "shortlog", "-sn", "--no-merges", "HEAD"], capture_output=True, text=True, timeout=5).stdout.splitlines()[:8]
+        tree_s = subprocess.run(["git", "-C", rp, "ls-tree", "--name-only", "HEAD"], capture_output=True, text=True, timeout=4).stdout.splitlines()[:40]
+        hp = head_s.split("|", 3) if head_s else []
+        res = {
+            "id": rid, "name": cfg_r["name"], "category": cfg_r["category"], "node": cfg_r["node"],
+            "branch": br, "commit_count": int(cnt_s) if cnt_s.isdigit() else 0,
+            "head": {"hash": hp[0], "date": hp[1][:19], "author": hp[2], "subject": hp[3]} if len(hp) == 4 else {},
+            "top_contributors": [c.strip() for c in contribs if c.strip()],
+            "top_level_entries": [t for t in tree_s if not _SECRET_FILE_RE.search(t)],
+        }
+    elif tool_name == "repo_status":
+        rid = str(args.get("repo_id") or "").strip()
+        if rid not in FIRM_REPOS:
+            raise RuntimeError(f"Unknown repo_id '{rid}'")
+        rp = FIRM_REPOS[rid]["path"]
+        st_out = subprocess.run(["git", "-C", rp, "status", "--porcelain=v1", "-b"], capture_output=True, text=True, timeout=5)
+        lines = (st_out.stdout or "").splitlines()
+        branch_ln = lines[0][3:].strip() if lines and lines[0].startswith("## ") else ""
+        changes = [{"code": ln[:2], "path": ln[3:].strip()} for ln in lines[1:61] if len(ln) >= 4 and not _SECRET_FILE_RE.search(ln[3:].strip())]
+        res = {"repo": rid, "branch": branch_ln, "clean": len(lines) <= 1, "changed_count": max(0, len(lines) - 1), "changes": changes}
+    elif tool_name == "repo_list_files":
+        rid = str(args.get("repo_id") or "").strip()
+        if rid not in FIRM_REPOS:
+            raise RuntimeError(f"Unknown repo_id '{rid}'")
+        rp = FIRM_REPOS[rid]["path"]
+        ref = str(args.get("ref") or "HEAD").strip() or "HEAD"
+        sub = str(args.get("path") or "").strip().lstrip("/")
+        if ".." in sub.split("/") or ref.startswith("-"):
+            raise RuntimeError("Invalid path or ref")
+        rec = bool(args.get("recursive", False))
+        lim = max(1, min(300, int(args.get("limit", 120) or 120)))
+        cmd = ["git", "-C", rp, "ls-tree", "-l"]
+        if rec:
+            cmd.append("-r")
+        cmd.append(ref)
+        if sub:
+            cmd.extend(["--", sub])
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=6)
+        if proc.returncode != 0:
+            raise RuntimeError((proc.stderr or "git ls-tree failed").strip()[:240])
+        items = []
+        for ln in (proc.stdout or "").splitlines():
+            meta, _, fpath = ln.partition("\t")
+            if not fpath or _SECRET_FILE_RE.search(fpath):
+                continue
+            mp = meta.split()
+            if len(mp) >= 4:
+                items.append({"path": fpath, "type": mp[1], "size": int(mp[3]) if mp[3].isdigit() else None})
+            if len(items) >= lim:
+                break
+        res = {"repo": rid, "ref": ref, "prefix": sub, "count": len(items), "truncated": len(items) >= lim, "entries": items}
+    elif tool_name == "repo_get_commit":
+        rid = str(args.get("repo_id") or "").strip()
+        rev = str(args.get("rev") or "").strip()
+        if rid not in FIRM_REPOS:
+            raise RuntimeError(f"Unknown repo_id '{rid}'")
+        if not rev or rev.startswith("-") or not re.match(r"^[A-Za-z0-9._/~^@-]+$", rev):
+            raise RuntimeError("Invalid commit rev")
+        rp = FIRM_REPOS[rid]["path"]
+        inc_patch = bool(args.get("include_patch", True))
+        mc = max(500, min(20000, int(args.get("max_chars", 8000) or 8000)))
+        meta_p = subprocess.run(
+            ["git", "-C", rp, "show", "--no-patch", "--pretty=format:%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%ai%x1f%s%x1f%b", rev],
+            capture_output=True, text=True, timeout=6,
+        )
+        if meta_p.returncode != 0:
+            raise RuntimeError(f"Commit '{rev}' not found in '{rid}': {(meta_p.stderr or '').strip()[:180]}")
+        mp = (meta_p.stdout or "").split("\x1f", 7)
+        while len(mp) < 8:
+            mp.append("")
+        ns_p = subprocess.run(["git", "-C", rp, "show", "--no-patch", "--name-status", rev], capture_output=True, text=True, timeout=6)
+        stat_p = subprocess.run(["git", "-C", rp, "show", "--no-patch", "--stat=100", rev], capture_output=True, text=True, timeout=6)
+        files_ch = []
+        safe_paths = []
+        for ln in (ns_p.stdout or "").splitlines():
+            parts = ln.split("\t")
+            if len(parts) >= 2 and parts[0]:
+                fp = parts[-1]
+                if _SECRET_FILE_RE.search(fp):
+                    files_ch.append({"status": parts[0], "path": fp, "redacted": True})
+                else:
+                    files_ch.append({"status": parts[0], "path": fp})
+                    safe_paths.append(fp)
+        patch = ""
+        patch_trunc = False
+        if inc_patch and safe_paths:
+            dp = subprocess.run(["git", "-C", rp, "show", "--format=", "--unified=3", rev, "--", *safe_paths[:25]], capture_output=True, text=True, timeout=8)
+            raw_d = dp.stdout or ""
+            patch_trunc = len(raw_d) > mc
+            patch = raw_d[:mc]
+        res = {
+            "repo": rid, "sha": mp[0], "short_sha": mp[1], "parents": mp[2].split(),
+            "author": mp[3], "author_email": mp[4], "date": mp[5][:19],
+            "subject": mp[6], "body": mp[7].strip()[:2000],
+            "url": f"https://repo.rohan.run.place/repo/{rid}/commit/{mp[0]}",
+            "files_changed": files_ch,
+            "diffstat": (stat_p.stdout or "").strip()[:3000],
+            "patch_truncated": patch_trunc,
+            "patch": patch,
+        }
+    elif tool_name == "repo_compare_commits":
+        rid = str(args.get("repo_id") or "").strip()
+        base_r = str(args.get("base") or "").strip()
+        head_r = str(args.get("head") or "HEAD").strip() or "HEAD"
+        if rid not in FIRM_REPOS:
+            raise RuntimeError(f"Unknown repo_id '{rid}'")
+        if not base_r or any(x.startswith("-") or not re.match(r"^[A-Za-z0-9._/~^@-]+$", x) for x in (base_r, head_r)):
+            raise RuntimeError("Invalid base or head ref")
+        rp = FIRM_REPOS[rid]["path"]
+        inc_patch = bool(args.get("include_patch", False))
+        mc = max(500, min(20000, int(args.get("max_chars", 8000) or 8000)))
+        rng = f"{base_r}..{head_r}"
+        log_p = subprocess.run(["git", "-C", rp, "log", "-n30", "--pretty=format:%h|%ai|%an|%s", rng], capture_output=True, text=True, timeout=6)
+        stat_p = subprocess.run(["git", "-C", rp, "diff", "--stat=100", base_r, head_r], capture_output=True, text=True, timeout=6)
+        ns_p = subprocess.run(["git", "-C", rp, "diff", "--name-status", base_r, head_r], capture_output=True, text=True, timeout=6)
+        commits = []
+        for ln in (log_p.stdout or "").splitlines():
+            p = ln.split("|", 3)
+            if len(p) == 4:
+                commits.append({"hash": p[0], "date": p[1][:19], "author": p[2], "subject": _clip_text(p[3], 140)})
+        safe_paths, files_ch = [], []
+        for ln in (ns_p.stdout or "").splitlines():
+            parts = ln.split("\t")
+            if len(parts) >= 2:
+                fp = parts[-1]
+                if _SECRET_FILE_RE.search(fp):
+                    files_ch.append({"status": parts[0], "path": fp, "redacted": True})
+                else:
+                    files_ch.append({"status": parts[0], "path": fp})
+                    safe_paths.append(fp)
+        patch = ""
+        if inc_patch and safe_paths:
+            dp = subprocess.run(["git", "-C", rp, "diff", "--unified=3", base_r, head_r, "--", *safe_paths[:20]], capture_output=True, text=True, timeout=8)
+            patch = (dp.stdout or "")[:mc]
+        res = {"repo": rid, "range": rng, "commit_count": len(commits), "commits": commits, "files_changed": files_ch, "diffstat": (stat_p.stdout or "").strip()[:3000], "patch": patch}
+    elif tool_name == "repo_search_commits":
+        rid = str(args.get("repo_id") or "").strip()
+        q = str(args.get("query") or "").strip()
+        if rid not in FIRM_REPOS or not q:
+            raise RuntimeError("repo_search_commits requires valid `repo_id` and `query`")
+        rp = FIRM_REPOS[rid]["path"]
+        lim = max(1, min(40, int(args.get("limit", 20) or 20)))
+        proc = subprocess.run(["git", "-C", rp, "log", f"-n{lim}", "-i", "--grep", q, "--pretty=format:%h|%ai|%an|%s"], capture_output=True, text=True, timeout=6)
+        commits = []
+        for ln in (proc.stdout or "").splitlines():
+            p = ln.split("|", 3)
+            if len(p) == 4:
+                commits.append({"hash": p[0], "date": p[1][:19], "author": p[2], "subject": _clip_text(p[3], 140)})
+        res = {"repo": rid, "query": q, "count": len(commits), "commits": commits}
+    elif tool_name == "repo_file_history":
+        rid = str(args.get("repo_id") or "").strip()
+        rel_f = str(args.get("path") or "").strip().lstrip("/")
+        if rid not in FIRM_REPOS or not rel_f or ".." in rel_f.split("/"):
+            raise RuntimeError("Invalid repo_id or path")
+        if _SECRET_FILE_RE.search(rel_f):
+            raise RuntimeError("Blocked: secret file path")
+        rp = FIRM_REPOS[rid]["path"]
+        lim = max(1, min(40, int(args.get("limit", 20) or 20)))
+        proc = subprocess.run(["git", "-C", rp, "log", f"-n{lim}", "--follow", "--pretty=format:%h|%ai|%an|%s", "--", rel_f], capture_output=True, text=True, timeout=6)
+        commits = []
+        for ln in (proc.stdout or "").splitlines():
+            p = ln.split("|", 3)
+            if len(p) == 4:
+                commits.append({"hash": p[0], "date": p[1][:19], "author": p[2], "subject": _clip_text(p[3], 140)})
+        res = {"repo": rid, "path": rel_f, "count": len(commits), "commits": commits}
+    elif tool_name == "repo_blame":
+        rid = str(args.get("repo_id") or "").strip()
+        rel_f = str(args.get("path") or "").strip().lstrip("/")
+        if rid not in FIRM_REPOS or not rel_f or ".." in rel_f.split("/"):
+            raise RuntimeError("Invalid repo_id or path")
+        if _SECRET_FILE_RE.search(rel_f):
+            raise RuntimeError("Blocked: secret file path")
+        rp = FIRM_REPOS[rid]["path"]
+        sl = max(1, int(args.get("start_line", 1) or 1))
+        el = max(sl, min(sl + 199, int(args.get("end_line", 120) or 120)))
+        proc = subprocess.run(["git", "-C", rp, "blame", "-L", f"{sl},{el}", "--date=short", "--", rel_f], capture_output=True, text=True, timeout=6)
+        if proc.returncode != 0:
+            raise RuntimeError((proc.stderr or "git blame failed").strip()[:200])
+        res = {"repo": rid, "path": rel_f, "start_line": sl, "end_line": el, "blame": (proc.stdout or "")[:8000]}
+    elif tool_name == "repo_list_branches":
+        rid = str(args.get("repo_id") or "").strip()
+        if rid not in FIRM_REPOS:
+            raise RuntimeError(f"Unknown repo_id '{rid}'")
+        rp = FIRM_REPOS[rid]["path"]
+        proc = subprocess.run(["git", "-C", rp, "for-each-ref", "--format=%(refname:short)|%(objectname:short)|%(committerdate:short)|%(subject)", "refs/heads", "refs/remotes"], capture_output=True, text=True, timeout=5)
+        branches = []
+        for ln in (proc.stdout or "").splitlines()[:60]:
+            p = ln.split("|", 3)
+            if len(p) == 4:
+                branches.append({"name": p[0], "sha": p[1], "date": p[2], "subject": _clip_text(p[3], 120)})
+        res = {"repo": rid, "count": len(branches), "branches": branches}
+    elif tool_name == "repo_list_tags":
+        rid = str(args.get("repo_id") or "").strip()
+        if rid not in FIRM_REPOS:
+            raise RuntimeError(f"Unknown repo_id '{rid}'")
+        rp = FIRM_REPOS[rid]["path"]
+        lim = max(1, min(60, int(args.get("limit", 30) or 30)))
+        proc = subprocess.run(["git", "-C", rp, "for-each-ref", "--sort=-creatordate", f"--count={lim}", "--format=%(refname:short)|%(objectname:short)|%(creatordate:short)|%(subject)", "refs/tags"], capture_output=True, text=True, timeout=5)
+        tags = []
+        for ln in (proc.stdout or "").splitlines():
+            p = ln.split("|", 3)
+            if len(p) == 4:
+                tags.append({"tag": p[0], "sha": p[1], "date": p[2], "subject": _clip_text(p[3], 120)})
+        res = {"repo": rid, "count": len(tags), "tags": tags}
+    elif tool_name == "repo_actions_runs":
+        dbp = "/var/lib/firm-doc-hook/events.db"
+        if not os.path.isfile(dbp):
+            res = {"count": 0, "runs": [], "note": "firm-doc-hook events.db not found"}
+        else:
+            lim = max(1, min(50, int(args.get("limit", 20) or 20)))
+            rf = str(args.get("repo_id") or "").strip()
+            sf = str(args.get("status") or "").strip().lower()
+            clauses, params = [], []
+            if rf:
+                clauses.append("repo = ?"); params.append(rf)
+            if sf:
+                clauses.append("status = ?"); params.append(sf)
+            where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+            c_hk = sqlite3.connect(f"file:{dbp}?mode=ro", uri=True, timeout=2.0)
+            c_hk.row_factory = sqlite3.Row
+            rows = c_hk.execute(
+                f"SELECT id, repo, short_sha, author, subject, status, skip_reason, target_agent, paperclip_identifier, error, created_at, dispatched_at, last_state, last_notified_state FROM events {where} ORDER BY id DESC LIMIT ?",
+                [*params, lim],
+            ).fetchall()
+            c_hk.close()
+            res = {"count": len(rows), "runs": [dict(r) for r in rows]}
+    elif tool_name == "repo_get_action_run":
+        eid = int(args.get("event_id") or 0)
+        dbp = "/var/lib/firm-doc-hook/events.db"
+        if eid <= 0 or not os.path.isfile(dbp):
+            raise RuntimeError("Valid event_id required and events.db must exist")
+        c_hk = sqlite3.connect(f"file:{dbp}?mode=ro", uri=True, timeout=2.0)
+        c_hk.row_factory = sqlite3.Row
+        row = c_hk.execute("SELECT * FROM events WHERE id = ?", (eid,)).fetchone()
+        c_hk.close()
+        if not row:
+            raise RuntimeError(f"Action run #{eid} not found")
+        d_ev = dict(row)
+        try:
+            d_ev["changed_files"] = json.loads(d_ev.get("changed_files") or "[]")
+        except Exception:
+            pass
+        res = d_ev
     elif tool_name == "audit_query":
         if not user.get("is_admin"):
             raise PermissionError("audit_query is restricted to administrators")
@@ -4911,6 +5264,18 @@ def _friendly_tool_label(name: str, args: Dict[str, Any]) -> str:
         "repo_search": f"Searching repos for '{args.get('query', '')}'",
         "repo_read_file": f"Reading {args.get('repo_id', '')}:{args.get('path', '')}",
         "repo_recent_commits": f"Checking commits in {args.get('repo_id', '')}",
+        "repo_overview": f"Inspecting overview of {args.get('repo_id', '')}",
+        "repo_status": f"Checking git status of {args.get('repo_id', '')}",
+        "repo_list_files": f"Listing files in {args.get('repo_id', '')}:{args.get('path') or '/'}",
+        "repo_get_commit": f"Reading commit {str(args.get('rev', ''))[:10]} in {args.get('repo_id', '')}",
+        "repo_compare_commits": f"Comparing {args.get('base', '')}..{args.get('head', 'HEAD')} in {args.get('repo_id', '')}",
+        "repo_search_commits": f"Searching commits in {args.get('repo_id', '')} for '{args.get('query', '')}'",
+        "repo_file_history": f"Checking history of {args.get('repo_id', '')}:{args.get('path', '')}",
+        "repo_blame": f"Running blame on {args.get('repo_id', '')}:{args.get('path', '')}",
+        "repo_list_branches": f"Listing branches in {args.get('repo_id', '')}",
+        "repo_list_tags": f"Listing tags in {args.get('repo_id', '')}",
+        "repo_actions_runs": "Checking Repo Actions / Doc Sync runs",
+        "repo_get_action_run": f"Reading Repo Action run #{args.get('event_id', '')}",
         "audit_query": "Querying MyAI audit logs",
         "docs_list": f"Listing docs {(args.get('path') or '/')}",
         "docs_search": f"Searching docs for '{args.get('query', '')}'",
@@ -5520,7 +5885,7 @@ def run_copilot_turn(user: Dict[str, Any], session_id: str, user_text: str, mode
         "- After every tool result, briefly synthesize what it means for the task and take the next step.\n"
         "- Do not repeat an identical tool call with the same arguments — reuse the result already in context. If a result says it was truncated, refine the call (filters/limit/narrower path) rather than repeating it identically.\n"
         "- For multi-step work, call `update_plan` once early with <=5 concise steps, then update it as steps finish.\n"
-        "- Prefer batch/granular tools: `workspace_search_files` / `workspace_grep` / line-sliced `workspace_read_file`; `mail_list_messages` with `sender`/`since_days`/`unread_only` + `mail_read_messages`; `directory_search_people` before guessing email addresses; `paperclip_list_issues` filters + `paperclip_get_issue`; `db_overview` / `db_list_objects` / `db_browse_table`; `monitoring_status_summary` / `monitoring_alarms`; `alerts_list`; `incidents_list` + `incidents_get`; `repos_list` / `repo_search` / sliced `repo_read_file` / `repo_recent_commits`; `docs_search` + sliced `docs_read`; `web_search` (`need_content=false`) + focused `web_fetch` (`query`/`max_chars`/`offset`); `jobs_list_status` with `query`/`only_problems`.\n"
+        "- Prefer batch/granular tools: `workspace_search_files` / `workspace_grep` / line-sliced `workspace_read_file`; `mail_list_messages` with `sender`/`since_days`/`unread_only` + `mail_read_messages`; `directory_search_people` before guessing email addresses; `paperclip_list_issues` filters + `paperclip_get_issue`; `db_overview` / `db_list_objects` / `db_browse_table`; `monitoring_status_summary` / `monitoring_alarms`; `alerts_list`; `incidents_list` + `incidents_get`; `repos_list` / `repo_overview` / `repo_list_files` / `repo_search` / sliced `repo_read_file` / `repo_blame` / `repo_file_history` / `repo_recent_commits` / `repo_search_commits` / `repo_get_commit` (always use for `/repo/<id>/commit/<sha>` URLs!) / `repo_compare_commits` / `repo_list_branches` / `repo_list_tags` / `repo_actions_runs` / `repo_get_action_run`; `docs_search` + sliced `docs_read`; `web_search` (`need_content=false`) + focused `web_fetch` (`query`/`max_chars`/`offset`); `jobs_list_status` with `query`/`only_problems`.\n"
         "- Tool results are intentionally compact and may be truncated to stay fast. Use additional filtered calls only when you need more detail.\n"
         "- Effort budget: simple lookup 1-3 tool calls; typical task 3-6; complex analysis up to 10 (hard cap 12 steps). Tie off with your best complete answer from the evidence gathered before the cap.\n"
         + (f"\nUser Custom Instructions:\n{settings['custom_instructions']}\n" if settings.get("custom_instructions") else "")
@@ -6079,17 +6444,25 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-cache, no-store")
         self.send_header("X-Accel-Buffering", "no")
+        self.send_header("Transfer-Encoding", "chunked")
         self.send_header("Connection", "close")
         self.end_headers()
         self.close_connection = True
 
+        def _write_chunk(payload: bytes) -> bool:
+            if not payload:
+                return True
+            try:
+                self.wfile.write(f"{len(payload):x}\r\n".encode("ascii") + payload + b"\r\n")
+                self.wfile.flush()
+                return True
+            except Exception:
+                return False
+
         idx = max(0, after)
         if idx == 0:
-            try:
-                head = f"event: run\ndata: {json.dumps({'run_id': run_obj['id'], 'session_id': run_obj['session_id']})}\n\n".encode("utf-8")
-                self.wfile.write(head)
-                self.wfile.flush()
-            except Exception:
+            head = f"event: run\ndata: {json.dumps({'run_id': run_obj['id'], 'session_id': run_obj['session_id']})}\n\n".encode("utf-8")
+            if not _write_chunk(head):
                 return
 
         while True:
@@ -6097,12 +6470,9 @@ class Handler(BaseHTTPRequestHandler):
             finished = False
             with run_obj["cond"]:
                 while idx >= len(run_obj["events"]) and not run_obj["done"]:
-                    run_obj["cond"].wait(timeout=15.0)
+                    run_obj["cond"].wait(timeout=8.0)
                     if idx >= len(run_obj["events"]) and not run_obj["done"]:
-                        try:
-                            self.wfile.write(b": keepalive\n\n")
-                            self.wfile.flush()
-                        except Exception:
+                        if not _write_chunk(b": keepalive\n\n"):
                             return
                 if idx < len(run_obj["events"]):
                     batch = run_obj["events"][idx:]
@@ -6110,13 +6480,15 @@ class Handler(BaseHTTPRequestHandler):
                 finished = run_obj["done"] and idx >= len(run_obj["events"])
 
             for ev, data in batch:
-                try:
-                    chunk = f"event: {ev}\ndata: {json.dumps(data, default=str)}\n\n".encode("utf-8")
-                    self.wfile.write(chunk)
-                    self.wfile.flush()
-                except Exception:
+                chunk = f"event: {ev}\ndata: {json.dumps(data, default=str)}\n\n".encode("utf-8")
+                if not _write_chunk(chunk):
                     return
             if finished:
+                try:
+                    self.wfile.write(b"0\r\n\r\n")
+                    self.wfile.flush()
+                except Exception:
+                    pass
                 break
 
     def do_GET(self) -> None:
