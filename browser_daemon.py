@@ -330,9 +330,9 @@ class BrowserDaemon:
             cdp.on("Page.screencastFrame", self._on_screencast_frame)
             cdp.send("Page.startScreencast", {
                 "format": "jpeg",
-                "quality": 70,
-                "maxWidth": min(self.view_w, 1280),
-                "maxHeight": min(self.view_h, 1440),
+                "quality": 56,
+                "maxWidth": min(self.view_w, 1024),
+                "maxHeight": min(self.view_h, 900),
                 "everyNthFrame": 1,
             })
             self.cdp = cdp
@@ -531,18 +531,34 @@ class BrowserDaemon:
     def _snapshot_elements(self) -> Tuple[str, List[Dict[str, Any]]]:
         js = r"""() => {
             const items = [];
-            const sel = 'a,button,input,select,textarea,[role="button"],[role="link"],[role="tab"],[contenteditable="true"]';
+            const sel = 'a,button,input,select,textarea,[role="button"],[role="link"],[role="tab"],[role="option"],[role="menuitem"],[role="checkbox"],[role="radio"],[role="switch"],[role="combobox"],[contenteditable="true"],[tabindex="0"]';
+            const puaRe = /^[\uE000-\uF8FF\s]+$/;
             const els = Array.from(document.querySelectorAll(sel));
+            const seenXY = new Set();
             for (const el of els) {
-                if (items.length >= 45) break;
+                if (items.length >= 90) break;
                 const r = el.getBoundingClientRect();
-                if (r.width < 8 || r.height < 8 || r.bottom < 0 || r.top > window.innerHeight + 600) continue;
+                if (r.width < 8 || r.height < 8 || r.bottom < 0 || r.top > window.innerHeight + 700) continue;
                 const st = window.getComputedStyle(el);
                 if (st.visibility === 'hidden' || st.display === 'none' || parseFloat(st.opacity) === 0) continue;
+                const cx = Math.round(r.left + r.width / 2), cy = Math.round(r.top + r.height / 2);
+                const xyk = (cx >> 3) + ':' + (cy >> 3);
+                if (seenXY.has(xyk)) continue;
                 const tag = el.tagName.toLowerCase();
                 const type = (el.getAttribute('type') || '').toLowerCase();
-                const txt = (el.innerText || el.value || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 64);
-                if (!txt && tag !== 'input' && tag !== 'textarea' && tag !== 'select') continue;
+                const al0 = (el.getAttribute('aria-label') || '').trim();
+                const tt0 = (el.getAttribute('data-tooltip') || el.getAttribute('title') || '').trim();
+                const ph0 = (el.getAttribute('placeholder') || '').trim();
+                const rawInner = (el.innerText || el.value || '').replace(/\s+/g, ' ').trim();
+                let txt = '';
+                if (rawInner && !puaRe.test(rawInner)) txt = rawInner;
+                else if (al0) txt = al0;
+                else if (tt0) txt = tt0;
+                else if (ph0) txt = ph0;
+                else if (rawInner && (al0 || tt0)) txt = al0 || tt0;
+                txt = (txt || '').replace(/[\uE000-\uF8FF]/g, '').replace(/\s+/g, ' ').trim().slice(0, 68);
+                if (!txt && tag !== 'input' && tag !== 'textarea' && tag !== 'select' && !el.isContentEditable) continue;
+                seenXY.add(xyk);
                 const id = el.id ? '#' + CSS.escape(el.id) : '';
                 const nameAttr = el.getAttribute('name');
                 const ph = el.getAttribute('placeholder');
@@ -733,6 +749,35 @@ class BrowserDaemon:
         # Always clear Swarm Rebuild overlay before reading or interacting with DOM
         if op in ("snapshot", "click", "click_xy", "fill", "type", "insert_text", "press", "eval"):
             self._ensure_swarm_stopped()
+
+        if op == "batch":
+            steps = params.get("steps") or []
+            if not isinstance(steps, list) or not steps:
+                raise RuntimeError("batch requires a non-empty `steps` list")
+            results = []
+            for st_i, step in enumerate(steps[:12]):
+                if not isinstance(step, dict):
+                    continue
+                s_op = str(step.get("op") or "").strip().lower()
+                if s_op == "wait":
+                    ms = max(50, min(5000, int(step.get("ms", 400) or 400)))
+                    self.page.wait_for_timeout(ms)
+                    results.append({"step": st_i + 1, "op": "wait", "ms": ms, "ok": True})
+                    continue
+                if s_op in ("batch", "close"):
+                    continue
+                s_params = dict(step)
+                s_params.pop("op", None)
+                try:
+                    sr = self._exec_op(s_op, s_params)
+                    results.append({"step": st_i + 1, "op": s_op, "ok": True, "url": sr.get("url", ""), "title": sr.get("title", "")})
+                except Exception as exc:
+                    results.append({"step": st_i + 1, "op": s_op, "ok": False, "error": str(exc)[:180]})
+                    if step.get("stop_on_error", True):
+                        break
+            snap = self._exec_op("snapshot", {}) if params.get("include_snapshot", True) else self._build_state()
+            snap["batch_results"] = results
+            return snap
 
         if op == "snapshot":
             mc = max(400, min(8000, int(req.get("max_chars", 2800) or 2800)))

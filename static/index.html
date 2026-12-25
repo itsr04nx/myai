@@ -687,13 +687,15 @@
       font-size: 13.5px; resize: vertical; min-height: 68px; outline: none; color: #0f172a;
     }
     .cop-pre-wrap { position: relative; margin: .55rem 0; }
-    .cop-pre-wrap pre { margin: 0; padding-top: 30px; }
+    .cop-pre-wrap pre { margin: 0; padding: 12px 72px 12px 14px; }
     .cop-code-copy {
       position: absolute; top: 6px; right: 8px; border: 1px solid rgba(255,255,255,0.16);
-      background: rgba(255,255,255,0.08); color: #cbd5e1; border-radius: 5px;
+      background: rgba(15,23,42,0.72); color: #cbd5e1; border-radius: 5px;
+      backdrop-filter: blur(4px); opacity: 0.78; transition: opacity 120ms ease, background 120ms ease;
       font: inherit; font-size: 10.5px; padding: 2px 7px; cursor: pointer;
       display: inline-flex; align-items: center; gap: 4px;
     }
+    .cop-pre-wrap:hover .cop-code-copy { opacity: 1; }
     .cop-code-copy:hover { background: rgba(255,255,255,0.18); color: #fff; }
 
     .cop-msg-meta { font-size: 11px; color: #64748b; display: flex; gap: 9px; flex-wrap: wrap; align-items: center; }

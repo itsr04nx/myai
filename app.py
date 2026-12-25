@@ -1467,6 +1467,16 @@ def get_lldap_user_profile(user_id: str, hdr_groups: List[str], hdr_name: str = 
         "incidents": is_admin or bool(gset & {"incidents", "internal", "apps-all", "agents", "service-accounts"}),
         "monitoring": is_admin or bool(gset & {"internal", "jobs", "apps-all", "agents", "service-accounts", "ai-dev-core"}),
         "repos": is_admin or bool(gset & {"ai-dev-core", "apps-all", "app-repo"}),
+        "browser": True,
+        "ai_gateway": is_admin or bool(gset & {"ai", "ai-dev-core", "apps-all", "app-ai"}),
+        "goto": is_admin or bool(gset & {"internal", "apps-all", "app-goto"}),
+        "myapps": True,
+        "opencode": is_admin or bool(gset & {"ai-dev-core", "opencode-host", "apps-all", "app-opencode"}),
+        "portainer": is_admin or bool(gset & {"ops", "apps-all", "app-portainer"}),
+        "firewall": is_admin or bool(gset & {"ops", "internal", "apps-all"}),
+        "mailpit": is_admin or bool(gset & {"ai-dev-core", "ops", "apps-all"}),
+        "koel": True,
+        "brand": True,
         "audit": is_admin,
     }
     return prof
@@ -3443,6 +3453,16 @@ BUILTIN_PLUGINS = [
     {"id": "repos", "name": "Firm Code Repositories", "description": "GitHub-MCP-style read-only access: browse trees, read/blame files, grep code, inspect commit diffs, compare refs, branches/tags, and live Repo Actions (Doc Sync)", "cap": "repos", "logo_url": "https://ui.rohan.run.place/brand/assets/repo/favicon-64.png"},
     {"id": "audit", "name": "MyAI Audit Logs", "description": "Admins only: filter and inspect MyAI tool/chat audit logs", "cap": "audit", "logo_url": "icons/firewall.svg"},
     {"id": "web_search", "name": "DeepSeek Web Search", "description": "Search the live web and slice-fetch pages using firm internal Search API", "cap": "web_search", "logo_url": "https://cdn.deepseek.com/site-icons/deepseek.com"},
+    {"id": "browser", "name": "Embedded Browser (CDP)", "description": "Live authenticated Chromium automation: open, snapshot, smart click/fill, batch steps, tabs & manual takeover", "cap": "browser", "logo_url": "https://ui.rohan.run.place/brand/assets/browser/favicon-64.png"},
+    {"id": "ai_gateway", "name": "Firm AI Gateway", "description": "Inspect AI Gateway 24h KPIs, model pool health, cooldowns, failover stats & recent request logs", "cap": "ai_gateway", "logo_url": "https://ui.rohan.run.place/brand/assets/ai-gateway/favicon-64.png"},
+    {"id": "goto", "name": "Goto Shortlinks", "description": "List and search internal firm shortlinks on goto.rohan.run.place", "cap": "goto", "logo_url": "https://ui.rohan.run.place/brand/assets/goto/favicon-64.png"},
+    {"id": "myapps", "name": "MyApps Workspaces", "description": "Inspect running user desktop/browser workspace containers across a1", "cap": "myapps", "logo_url": "https://ui.rohan.run.place/brand/assets/myapps/favicon-64.png"},
+    {"id": "opencode", "name": "OpenCode IDE", "description": "Check OpenCode API & Paperclip warm-daemon service health and status", "cap": "opencode", "logo_url": "https://ui.rohan.run.place/brand/assets/opencode/favicon-64.png"},
+    {"id": "portainer", "name": "Containers (Portainer)", "description": "List Docker containers, health status, uptime, and exposed ports on a1", "cap": "portainer", "logo_url": "https://ui.rohan.run.place/brand/assets/cockpit/favicon-64.png"},
+    {"id": "firewall", "name": "Firewall & DNS (AdGuard)", "description": "Check AdGuard Home & internal DNS resolver (172.30.0.4:53) health", "cap": "firewall", "logo_url": "https://ui.rohan.run.place/brand/assets/firewall/favicon-64.png"},
+    {"id": "mailpit", "name": "Mailpit (Dev SMTP)", "description": "Inspect captured test/dev emails in Mailpit on micro-1", "cap": "mailpit", "logo_url": "https://ui.rohan.run.place/brand/assets/mailpit/favicon-64.png"},
+    {"id": "koel", "name": "Koel Music", "description": "Check Koel music server availability on micro-2", "cap": "koel", "logo_url": "https://ui.rohan.run.place/brand/assets/koel/favicon-64.png"},
+    {"id": "brand", "name": "Firm Brand & RunUI", "description": "List all standardized firm service logos, favicons, and RunUI design token URLs", "cap": "brand", "logo_url": "https://ui.rohan.run.place/brand/assets/ui/favicon-64.png"},
 ]
 
 
@@ -3734,15 +3754,15 @@ def build_tools_for_user(user: Dict[str, Any], settings: Dict[str, Any]) -> Tupl
         "properties": {"command": {"type": "string"}, "cwd": {"type": "string", "default": "/config"}},
         "required": ["command"],
     })
-    add_tool("workspace", "browser_status", "Inspect the user's live authenticated browser state (running, URL, title, tabs, paused/control status, synced Firefox cookies count).", {
+    add_tool("browser", "browser_status", "Inspect the user's live authenticated browser state (running, URL, title, tabs, paused/control status, synced Firefox cookies count).", {
         "type": "object",
         "properties": {},
     })
-    add_tool("workspace", "browser_sync_profile", "Safely load cookies, localStorage, sessions, and tokens from the user's active desktop Firefox profile into the live automated browser (never returns raw secret values).", {
+    add_tool("browser", "browser_sync_profile", "Safely load cookies, localStorage, sessions, and tokens from the user's active desktop Firefox profile into the live automated browser (never returns raw secret values).", {
         "type": "object",
         "properties": {"reopen": {"type": "boolean", "default": True}},
     })
-    add_tool("workspace", "browser_open", "Navigate the live browser (using the user's synced Firefox session) to a URL. Appears live in the Browser tab so the user can watch or take control.", {
+    add_tool("browser", "browser_open", "Navigate the live browser (using the user's synced Firefox session) to a URL. Appears live in the Browser tab so the user can watch or take control.", {
         "type": "object",
         "properties": {
             "url": {"type": "string"},
@@ -3750,16 +3770,16 @@ def build_tools_for_user(user: Dict[str, Any], settings: Dict[str, Any]) -> Tupl
         },
         "required": ["url"],
     })
-    add_tool("workspace", "browser_snapshot", "Read a compact snapshot of the current browser page: URL, title, visible text slice, and numbered interactive element refs ([e1], [e2]...) for clicking/filling.", {
+    add_tool("browser", "browser_snapshot", "Read a compact snapshot of the current browser page: URL, title, visible text slice, and numbered interactive element refs ([e1], [e2]...) for clicking/filling.", {
         "type": "object",
         "properties": {"max_chars": {"type": "integer", "default": 3500}},
     })
-    add_tool("workspace", "browser_click", "Click an element in the live browser by ref (e.g. 'e3'), CSS selector, or visible text.", {
+    add_tool("browser", "browser_click", "Click an element in the live browser by ref (e.g. 'e3'), CSS selector, or visible text.", {
         "type": "object",
         "properties": {"target": {"type": "string", "description": "Element ref from browser_snapshot (e.g. e3), CSS selector, or visible text"}},
         "required": ["target"],
     })
-    add_tool("workspace", "browser_fill", "Fill an input/textarea in the live browser by ref (e.g. 'e2'), CSS selector, placeholder, or label.", {
+    add_tool("browser", "browser_fill", "Fill an input/textarea in the live browser by ref (e.g. 'e2'), CSS selector, placeholder, or label.", {
         "type": "object",
         "properties": {
             "target": {"type": "string"},
@@ -3768,19 +3788,19 @@ def build_tools_for_user(user: Dict[str, Any], settings: Dict[str, Any]) -> Tupl
         },
         "required": ["target", "value"],
     })
-    add_tool("workspace", "browser_press", "Press a keyboard key in the live browser (e.g. Enter, Tab, Escape, ArrowDown).", {
+    add_tool("browser", "browser_press", "Press a keyboard key in the live browser (e.g. Enter, Tab, Escape, ArrowDown).", {
         "type": "object",
         "properties": {"key": {"type": "string"}},
         "required": ["key"],
     })
-    add_tool("workspace", "browser_scroll", "Scroll the live browser page (down, up, top, bottom).", {
+    add_tool("browser", "browser_scroll", "Scroll the live browser page (down, up, top, bottom).", {
         "type": "object",
         "properties": {
             "direction": {"type": "string", "enum": ["down", "up", "top", "bottom"], "default": "down"},
             "pixels": {"type": "integer", "default": 550},
         },
     })
-    add_tool("workspace", "browser_tabs", "List, open, switch, or close tabs in the live browser.", {
+    add_tool("browser", "browser_tabs", "List, open, switch, or close tabs in the live browser.", {
         "type": "object",
         "properties": {
             "action": {"type": "string", "enum": ["list", "new", "switch", "close"], "default": "list"},
@@ -3788,12 +3808,12 @@ def build_tools_for_user(user: Dict[str, Any], settings: Dict[str, Any]) -> Tupl
             "url": {"type": "string", "default": ""},
         },
     })
-    add_tool("workspace", "browser_eval", "Evaluate a compact JavaScript expression in the live browser page.", {
+    add_tool("browser", "browser_eval", "Evaluate a compact JavaScript expression in the live browser page.", {
         "type": "object",
         "properties": {"expression": {"type": "string"}},
         "required": ["expression"],
     })
-    add_tool("workspace", "browser_close", "Stop the automated browser session cleanly (leaves the user's desktop Firefox untouched).", {
+    add_tool("browser", "browser_close", "Stop the automated browser session cleanly (leaves the user's desktop Firefox untouched).", {
         "type": "object",
         "properties": {},
     })
@@ -4090,6 +4110,40 @@ def build_tools_for_user(user: Dict[str, Any], settings: Dict[str, Any]) -> Tupl
         "required": ["path"],
     })
 
+    add_tool("browser", "browser_batch", "Execute multiple browser steps in ONE fast call (open, wait, click, fill, press, scroll) and return the final page snapshot.", {
+        "type": "object",
+        "properties": {
+            "steps": {"type": "array", "items": {"type": "object"}, "description": "List of step dicts, each with op (open|wait|click|fill|press|scroll) and params"},
+            "include_snapshot": {"type": "boolean", "default": True},
+        },
+        "required": ["steps"],
+    })
+    add_tool("ai_gateway", "aigw_overview", "Get live Firm AI Gateway 24h KPIs, provider health, and top callers.", {"type": "object", "properties": {}})
+    add_tool("ai_gateway", "aigw_models", "List Firm AI Gateway active routes/models and cooldown status.", {
+        "type": "object",
+        "properties": {"include_paid_disabled": {"type": "boolean", "default": False}},
+    })
+    add_tool("ai_gateway", "aigw_logs", "Fetch recent Firm AI Gateway request audit logs.", {
+        "type": "object",
+        "properties": {"limit": {"type": "integer", "default": 25}},
+    })
+    add_tool("goto", "goto_list", "List/search internal shortlinks from goto.rohan.run.place.", {
+        "type": "object",
+        "properties": {"query": {"type": "string", "default": ""}},
+    })
+    add_tool("myapps", "myapps_status", "List running user workspace containers (ff-*) and their status on a1.", {"type": "object", "properties": {}})
+    add_tool("opencode", "opencode_status", "Check OpenCode API server and Paperclip warm-daemon service status on a1.", {"type": "object", "properties": {}})
+    add_tool("portainer", "docker_containers", "List Docker containers, status, health, and ports on host a1.", {
+        "type": "object",
+        "properties": {"filter": {"type": "string", "default": ""}},
+    })
+    add_tool("firewall", "dns_status", "Check internal DNS resolver (172.30.0.4:53) and AdGuard Home (172.30.0.5) health.", {"type": "object", "properties": {}})
+    add_tool("mailpit", "mailpit_messages", "List recent dev/test messages captured by Mailpit on micro-1.", {
+        "type": "object",
+        "properties": {"limit": {"type": "integer", "default": 15}},
+    })
+    add_tool("koel", "koel_status", "Check Koel Music server availability on micro-2.", {"type": "object", "properties": {}})
+    add_tool("brand", "brand_list_assets", "List all standardized firm brand logos and favicon URLs from ui.rohan.run.place/brand/assets/.", {"type": "object", "properties": {}})
     add_tool("web_search", "web_search", "Search the live public web via internal DeepSeek Search API. Returns compact normalized titles, URLs, and short snippets.", {
         "type": "object",
         "properties": {
@@ -5023,6 +5077,83 @@ def execute_tool(
         except Exception:
             pass
         res = d_ev
+    elif tool_name == "browser_batch":
+        res = browser_rpc(user["user"], "batch", {"steps": args.get("steps") or [], "include_snapshot": bool(args.get("include_snapshot", True))}, from_agent=True)
+    elif tool_name == "aigw_overview":
+        with urllib.request.urlopen("http://100.100.224.19:4000/api/overview", timeout=8) as r:
+            res = json.loads(r.read().decode("utf-8", "replace"))
+    elif tool_name == "aigw_models":
+        inc = "1" if args.get("include_paid_disabled") else "0"
+        with urllib.request.urlopen(f"http://100.100.224.19:4000/api/models?include_paid_disabled={inc}", timeout=8) as r:
+            d = json.loads(r.read().decode("utf-8", "replace"))
+        ms = d.get("models") or []
+        res = {"count": len(ms), "models": [{"id": m.get("id"), "tier": m.get("tier"), "provider": m.get("provider_id"), "model": m.get("model_id"), "enabled": m.get("enabled"), "is_free": m.get("is_free"), "req_24h": m.get("req_24h"), "err_24h": m.get("err_24h")} for m in ms[:60]]}
+    elif tool_name == "aigw_logs":
+        lim = max(1, min(60, int(args.get("limit", 25) or 25)))
+        with urllib.request.urlopen(f"http://100.100.224.19:4000/api/logs?limit={lim}", timeout=8) as r:
+            res = json.loads(r.read().decode("utf-8", "replace"))
+    elif tool_name == "goto_list":
+        q = str(args.get("query") or "").strip().lower()
+        rows = []
+        gp = "/home/ubuntu/Workspace/browser/gateway/data/gotos.json"
+        if os.path.isfile(gp):
+            raw = json.loads(open(gp, encoding="utf-8").read())
+            items = raw.items() if isinstance(raw, dict) else enumerate(raw)
+            for k, v in items:
+                s = f"{k} {v}".lower()
+                if not q or q in s:
+                    rows.append({"slug": k, "target": v})
+        res = {"count": len(rows), "gotos": rows[:80]}
+    elif tool_name == "myapps_status":
+        p = subprocess.run(["docker", "ps", "-a", "--filter", "name=ff-", "--format", "{{.Names}}|{{.Status}}|{{.Image}}"], capture_output=True, text=True, timeout=5)
+        cs = []
+        for ln in (p.stdout or "").splitlines():
+            sp = ln.split("|", 2)
+            if len(sp) == 3:
+                cs.append({"name": sp[0], "status": sp[1], "image": sp[2]})
+        res = {"count": len(cs), "workspaces": cs}
+    elif tool_name == "opencode_status":
+        svcs = {}
+        for u in ("opencode.service", "opencode-paperclip-serve.service"):
+            p = subprocess.run(["systemctl", "is-active", u], capture_output=True, text=True, timeout=4)
+            svcs[u] = (p.stdout or p.stderr).strip()
+        res = {"services": svcs, "host_api": "http://127.0.0.1:4096", "paperclip_warm_daemon": "http://127.0.0.1:4097"}
+    elif tool_name == "docker_containers":
+        flt = str(args.get("filter") or "").strip().lower()
+        p = subprocess.run(["docker", "ps", "-a", "--format", "{{.Names}}|{{.Status}}|{{.Image}}|{{.Ports}}"], capture_output=True, text=True, timeout=5)
+        cs = []
+        for ln in (p.stdout or "").splitlines():
+            sp = ln.split("|", 3)
+            if len(sp) == 4 and (not flt or flt in ln.lower()):
+                cs.append({"name": sp[0], "status": sp[1], "image": sp[2], "ports": sp[3][:120]})
+        res = {"count": len(cs), "containers": cs}
+    elif tool_name == "dns_status":
+        out = {}
+        for name, addr in (("browser-gateway", "172.30.0.4"), ("adguard", "172.30.0.5")):
+            ok = False
+            try:
+                sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); sk.settimeout(1.5)
+                pkt = b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x04auth\x05rohan\x03run\x05place\x00\x00\x01\x00\x01"
+                sk.sendto(pkt, (addr, 53)); d, _ = sk.recvfrom(512); sk.close()
+                ok = len(d) > 20 and (d[3] & 0x0f) == 0
+            except Exception:
+                ok = False
+            out[name] = {"ip": addr, "udp53_ok": ok}
+        res = {"resolvers": out}
+    elif tool_name == "mailpit_messages":
+        lim = max(1, min(40, int(args.get("limit", 15) or 15)))
+        with urllib.request.urlopen(f"http://100.100.224.19:8025/api/v1/messages?limit={lim}", timeout=6) as r:
+            res = json.loads(r.read().decode("utf-8", "replace"))
+    elif tool_name == "koel_status":
+        try:
+            with urllib.request.urlopen("http://100.107.161.3:8000/", timeout=5) as r:
+                res = {"ok": r.status < 400, "http_status": r.status, "url": "https://koel.rohan.run.place"}
+        except Exception as exc:
+            res = {"ok": False, "error": str(exc)[:160]}
+    elif tool_name == "brand_list_assets":
+        bd_dir = "/home/ubuntu/Workspace/firm-brand/assets"
+        slugs = sorted([d for d in os.listdir(bd_dir) if os.path.isdir(os.path.join(bd_dir, d))]) if os.path.isdir(bd_dir) else []
+        res = {"count": len(slugs), "assets": [{"slug": s, "favicon_64": f"https://ui.rohan.run.place/brand/assets/{s}/favicon-64.png", "icon_128": f"https://ui.rohan.run.place/brand/assets/{s}/icon-128.png"} for s in slugs]}
     elif tool_name == "audit_query":
         if not user.get("is_admin"):
             raise PermissionError("audit_query is restricted to administrators")
@@ -5276,6 +5407,18 @@ def _friendly_tool_label(name: str, args: Dict[str, Any]) -> str:
         "repo_list_tags": f"Listing tags in {args.get('repo_id', '')}",
         "repo_actions_runs": "Checking Repo Actions / Doc Sync runs",
         "repo_get_action_run": f"Reading Repo Action run #{args.get('event_id', '')}",
+        "browser_batch": "Running batched browser actions",
+        "aigw_overview": "Checking AI Gateway KPIs & health",
+        "aigw_models": "Listing AI Gateway models & routes",
+        "aigw_logs": "Checking AI Gateway audit logs",
+        "goto_list": "Listing Goto shortlinks",
+        "myapps_status": "Checking MyApps workspaces",
+        "opencode_status": "Checking OpenCode services",
+        "docker_containers": "Listing Docker containers on a1",
+        "dns_status": "Checking DNS & AdGuard health",
+        "mailpit_messages": "Checking Mailpit dev inbox",
+        "koel_status": "Checking Koel Music server",
+        "brand_list_assets": "Listing firm brand logo assets",
         "audit_query": "Querying MyAI audit logs",
         "docs_list": f"Listing docs {(args.get('path') or '/')}",
         "docs_search": f"Searching docs for '{args.get('query', '')}'",
